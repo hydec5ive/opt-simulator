@@ -1,0 +1,139 @@
+{
+  "_comment": "Demo profiles for the OPT Timeline Simulator. Each profile exercises a different use case. Dates are ISO format. All profiles are fictional except where noted.",
+  "_schema_version": "0.1",
+
+  "demo_check_date": "2026-12-01",
+  "_demo_check_date_note": "Default date the engine and comparator check every profile on, so demo results are reproducible. The UI can pass a different date. Matches the unemployment_days_as_of dates below.",
+
+  "profiles": [
+
+    {
+      "id": "early_start_date",
+      "name": "Arjun Patel",
+      "age": 24,
+      "demonstrates": "THE PREMIUM PROCESSING DECISION. Application pending, received an offer with a start date before the expected approval date. Shows the dollar comparison: pay the premium fee, negotiate a later start, or risk the offer.",
+
+      "degree_level": "masters",
+      "major": "Mechanical Engineering",
+      "stem_designated": true,
+      "program_end_date": "2026-12-18",
+
+      "opt_type": "initial",
+      "application_status": "pending",
+      "application_filed_date": "2026-11-10",
+      "biometrics_date": "2026-11-24",
+      "processing_began_date": "2026-11-12",
+      "service_center": "Service Center Operations (SCOPS)",
+      "filed_online": true,
+      "premium_processing_paid": false,
+
+      "opt_requested_start_date": "2027-01-05",
+      "opt_approved_start_date": null,
+      "opt_approved_end_date": null,
+
+      "employment_status": "offer_accepted",
+      "current_employer": "Meridian Analytics",
+      "employer_everify": true,
+      "offer_start_date": "2027-01-12",
+      "unemployment_days_used": 0,
+      "unemployment_days_as_of": "2026-12-01",
+
+      "scenarios_to_test": [
+        "pay_premium_processing",
+        "negotiate_later_start",
+        "wait_and_risk_offer",
+        "premium_plus_short_delay"
+      ]
+    },
+
+    {
+      "id": "unemployment_clock",
+      "name": "Sofia Reyes",
+      "age": 25,
+      "demonstrates": "THE DANGER CASE. On OPT, job ended, most unemployment days already used. Shows the countdown, the hard deadline, and what happens at zero.",
+
+      "degree_level": "bachelors",
+      "major": "Communications",
+      "stem_designated": false,
+      "program_end_date": "2026-05-10",
+
+      "opt_type": "initial",
+      "application_status": "approved",
+      "application_filed_date": "2026-03-01",
+      "biometrics_date": "2026-03-15",
+      "processing_began_date": "2026-03-20",
+      "service_center": "Service Center Operations (SCOPS)",
+      "filed_online": true,
+      "premium_processing_paid": false,
+
+      "opt_requested_start_date": "2026-06-15",
+      "opt_approved_start_date": "2026-06-15",
+      "opt_approved_end_date": "2027-06-14",
+
+      "employment_status": "unemployed",
+      "current_employer": null,
+      "employer_everify": null,
+      "last_employment_end_date": "2026-09-22",
+      "unemployment_days_used": 70,
+      "unemployment_days_as_of": "2026-12-01",
+
+      "scenarios_to_test": [
+        "find_job_within_20_days",
+        "find_job_after_limit",
+        "take_any_qualifying_employment"
+      ]
+    },
+
+    {
+      "id": "everify_choice",
+      "name": "Daniel Kim",
+      "age": 24,
+      "demonstrates": "THE 12-VS-36-MONTH SWING. STEM degree, two competing offers, one employer on E-Verify and one not. Shows how that single factor changes total authorized time.",
+
+      "degree_level": "masters",
+      "major": "Computer Science",
+      "stem_designated": true,
+      "program_end_date": "2026-12-18",
+
+      "opt_type": "initial",
+      "application_status": "approved",
+      "application_filed_date": "2026-09-25",
+      "biometrics_date": "2026-09-28",
+      "processing_began_date": "2026-10-02",
+      "service_center": "Service Center Operations (SCOPS)",
+      "filed_online": true,
+      "premium_processing_paid": false,
+
+      "opt_requested_start_date": "2027-01-20",
+      "opt_approved_start_date": "2027-01-20",
+      "opt_approved_end_date": "2028-01-19",
+
+      "employment_status": "deciding",
+      "current_employer": null,
+      "employer_everify": null,
+      "competing_offers": [
+        {
+          "employer": "Harborline Systems",
+          "everify": true,
+          "start_date": "2027-02-01",
+          "_note": "E-Verify enrolled, so a STEM extension is possible"
+        },
+        {
+          "employer": "Fenway Consulting Group",
+          "everify": false,
+          "start_date": "2027-02-01",
+          "_note": "Not E-Verify enrolled, so no STEM extension at this employer"
+        }
+      ],
+      "unemployment_days_used": 0,
+      "unemployment_days_as_of": "2026-12-01",
+
+      "scenarios_to_test": [
+        "accept_everify_employer",
+        "accept_non_everify_employer",
+        "switch_employers_later"
+      ]
+    }
+
+  ]
+}

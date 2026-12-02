@@ -1,0 +1,829 @@
+"""
+OPT Timeline Simulator: scenario comparator.
+
+What this file does
+-------------------
+Give it one student profile and a list of scenario names. For each scenario it
+returns a dated timeline that can be shown side by side with the others:
+
+  - events:   dated steps in order, each marked ok, warning, or violation
+  - months:   total authorized months under that path
+  - costs:    itemized dollar amounts from rules.json (never one lump sum)
+  - summary:  one factual sentence about the outcome
+
+Ground rules this file follows
+------------------------------
+1. Every number comes from rules.json or processing_times.json, through the
+   engine. No rule value is typed into this file.
+2. It DESCRIBES outcomes only. It never ranks scenarios, never picks one, and
+   never tells the student what to do.
+3. If a scenario needs data that is missing, it names the missing data and
+   doesn't guess.
+4. DAY TYPES: day counts here are CALENDAR days, except the premium processing
+   guarantee, which is BUSINESS days (counted by engine.add_business_days).
+"""
+
+from datetime import timedelta
+
+from engine import (
+    RuleBook,
+    add_business_days,
+    calendar_days_between,
+    end_of_period,
+    get_status,
+    load_demo_check_date,
+    load_processing_times,
+    load_rules,
+    parse_date,
+)
+
+# Calendar step meaning "the next day". A date convention, not an OPT rule.
+ONE_CALENDAR_DAY = timedelta(days=1)
+
+# Event statuses (the only three the comparator uses).
+OK = "ok"
+WARNING = "warning"
+VIOLATION = "violation"
+
+# Plain-English titles for each scenario.
+SCENARIO_TITLES = {
+    "pay_premium_processing": "Pay for premium processing",
+    "negotiate_later_start": "Negotiate a later start date",
+    "wait_and_risk_offer": "Wait (no action)",
+    "premium_plus_short_delay": "Premium processing + short delay",
+    "find_job_within_20_days": "Find a job before the limit",
+    "find_job_after_limit": "Find a job after the limit",
+    "take_any_qualifying_employment": "Take any qualifying job",
+    "switch_employers_later": "Switch to E-Verify employer later",
+    "accept_everify_employer": "Accept the E-Verify employer",
+    "accept_non_everify_employer": "Accept the non-E-Verify employer",
+}
+
+
+# ---------------------------------------------------------------------------
+# Small building blocks
+# ---------------------------------------------------------------------------
+
+def make_event(event_date, label, status, detail=""):
+    """Build one timeline event: a date, a short label, a status, and optional detail."""
+    return {"date": event_date, "label": label, "status": status, "detail": detail}
+
+
+def new_result(scenario_name):
+    """Start an empty result for one scenario."""
+    return {
+        "scenario": scenario_name,
+        "title": SCENARIO_TITLES.get(scenario_name, scenario_name),
+        "evaluable": True,
+        "missing_data": [],
+        "events": [],
+        "total_authorized_months": None,
+        "months_explanation": "",
+        "costs": [],
+        "summary": "",
+        "notes": [],
+        # Plain numbers for headline display (filled in by scenarios that have them).
+        "key_figures": {
+            "days_vs_offer_start": None,       # CALENDAR days; positive = after the original offer start
+            "days_vs_offer_start_date": "",    # which date was compared with the offer start
+            "unemployment_days_used": None,    # CALENDAR days used under this path
+            "unemployment_days_limit": None,
+        },
+    }
+
+
+def cannot_evaluate(result, missing_items):
+    """Mark a scenario as not evaluable and name exactly what data is missing."""
+    result["evaluable"] = False
+    result["missing_data"].extend(missing_items)
+    result["events"] = []
+    result["summary"] = "Can't be evaluated. Missing: " + "; ".join(result["missing_data"])
+    return result
+
+
+def fee_line(rule_book, fee_path, description, timing):
+    """Return one itemized cost line, with its amount read from rules.json."""
+    # [rules.json: fees.<name>.value]
+    amount = rule_book.get(fee_path)
+    fee_entry = rule_book.rules
+    for key in fee_path.split("."):
+        fee_entry = fee_entry[key]
+    return {
+        "item": description,
+        "amount_usd": amount,
+        "currency": fee_entry.get("currency"),
+        "timing": timing,  # "already paid" or "added by this scenario"
+        "source": f"rules.json: {fee_path}",
+        "verification_status": fee_entry.get("verification_status"),
+    }
+
+
+def missing_cost_line(description, missing_what):
+    """Return a cost line whose amount isn't in the data, naming what's missing."""
+    return {
+        "item": description,
+        "amount_usd": None,
+        "currency": None,
+        "timing": "added by this scenario",
+        "source": f"MISSING: {missing_what}",
+        "verification_status": None,
+    }
+
+
+def filing_fee_already_paid(profile, rule_book):
+    """Return the I-765 fee the student already paid, based on online vs paper filing."""
+    filed_online = profile.get("filed_online")
+    if filed_online is True:
+        # [rules.json: fees.i765_filing_online]
+        return fee_line(rule_book, "fees.i765_filing_online", "I-765 filing fee (online)", "already paid")
+    if filed_online is False:
+        # [rules.json: fees.i765_filing_paper]
+        return fee_line(rule_book, "fees.i765_filing_paper", "I-765 filing fee (paper)", "already paid")
+    return missing_cost_line("I-765 filing fee", "profile field filed_online (online or paper?)")
+
+
+def initial_opt_months(profile, rule_book):
+    """Return the months of the student's current OPT period."""
+    if profile["opt_type"] == "stem_extension":
+        # [rules.json: stem_extension.duration_months]
+        return rule_book.get("stem_extension.duration_months")
+    # [rules.json: initial_opt.duration_months]
+    return rule_book.get("initial_opt.duration_months")
+
+
+def months_for_path(profile, rule_book, stem_possible_on_this_path):
+    """Return total authorized months on a path, adding the STEM extension only if this path allows it."""
+    initial_months = initial_opt_months(profile, rule_book)
+    if stem_possible_on_this_path:
+        # [rules.json: stem_extension.duration_months]
+        stem_months = rule_book.get("stem_extension.duration_months")
+        return (initial_months + stem_months,
+                f"{initial_months} initial OPT + {stem_months} STEM extension, if the extension is "
+                f"applied for and approved")
+    return initial_months, f"{initial_months} initial OPT; no STEM extension on this path"
+
+
+def unemployment_gap_event(status, job_start_date, extra_detail=""):
+    """Event for the CALENDAR days between OPT start and job start, which count as unemployment."""
+    opt_start = status["opt"]["start_date"]
+    unemployment = status["unemployment"]
+    if job_start_date <= opt_start:
+        return None
+    gap_days = calendar_days_between(opt_start, job_start_date)
+    days_used_by_job_start = unemployment["unemployment_days_used"] + gap_days
+    limit = unemployment["unemployment_days_limit"]
+    detail = (f"{gap_days} calendar days from OPT start ({opt_start}) to job start count as "
+              f"unemployment: {days_used_by_job_start} of {limit} days used.")
+    if days_used_by_job_start > limit:
+        detail = ("OVER THE UNEMPLOYMENT LIMIT. " + detail +
+                  f" That is {days_used_by_job_start - limit} days more than the limit. " + extra_detail)
+        return make_event(job_start_date, "UNEMPLOYMENT LIMIT EXCEEDED before job start", VIOLATION,
+                          detail.strip())
+    return make_event(job_start_date, "Unemployment days counted at job start", OK, detail)
+
+
+def stem_extension_events(profile, status, rule_book):
+    """STEM extension events, notes, end date, and fee line for a path with an E-Verify employer."""
+    opt = status["opt"]
+    stem_window = status["filing_windows"]["stem_extension"]
+    events = [make_event(stem_window["opens_on"], "STEM extension filing window opens", OK)]
+    if stem_window.get("closes_on"):
+        events.append(make_event(stem_window["closes_on"], "STEM extension filing deadline", WARNING,
+                                 "Must be filed before the current OPT end date."))
+    # [rules.json: stem_extension.duration_months]
+    stem_months = rule_book.get("stem_extension.duration_months")
+    stem_end = end_of_period(opt["expiry_date"] + ONE_CALENDAR_DAY, stem_months)
+    events.append(make_event(stem_end, "STEM extension ends (if approved)", OK,
+                             f"{stem_months} months after the initial OPT end date."))
+    # [rules.json: stem_extension.requires_training_plan_form]
+    training_form = rule_book.get("stem_extension.requires_training_plan_form")
+    # [rules.json: stem_extension.total_unemployment_days_limit]
+    stem_unemployment_limit = rule_book.get("stem_extension.total_unemployment_days_limit")
+    notes = [
+        f"STEM extension also needs training plan form {training_form}, and the job must relate to the degree.",
+        f"Unemployment limit becomes {stem_unemployment_limit} days total, counted across initial OPT "
+        f"and the extension.",
+    ]
+    # [rules.json: fees.i765_stem_extension]
+    fee = fee_line(rule_book, "fees.i765_stem_extension", "I-765 filing fee (STEM extension)",
+                   "added by this scenario")
+    return events, notes, stem_end, fee
+
+
+def common_opt_events(profile, status):
+    """Events every scenario shares: filing, check date, OPT start and end, grace period."""
+    opt = status["opt"]
+    events = []
+    filed_date = parse_date(profile.get("application_filed_date"))
+    if filed_date:
+        events.append(make_event(filed_date, "I-765 filed", OK))
+    events.append(make_event(status["checked_on"], "Check date (today in this demo)", OK))
+    start_word = "requested" if opt["expiry_is_expected"] else "approved"
+    events.append(make_event(opt["start_date"], f"OPT start ({start_word} card date)", OK))
+    end_word = "Expected OPT end" if opt["expiry_is_expected"] else "OPT end (card date)"
+    events.append(make_event(opt["expiry_date"], end_word, OK))
+    events.append(make_event(opt["grace_period_end_date"], "Grace period ends", OK,
+                             "Days to depart, change status, or transfer after OPT ends."))
+    return events
+
+
+# ---------------------------------------------------------------------------
+# Pending-application helpers (Arjun's scenarios)
+# ---------------------------------------------------------------------------
+
+def check_pending_offer_data(profile, status):
+    """Return a list of missing items for the pending-application scenarios (empty if all present)."""
+    missing = []
+    if profile["application_status"] != "pending":
+        missing.append("a pending application (this application is already decided)")
+    if not profile.get("offer_start_date"):
+        missing.append("profile field offer_start_date")
+    return missing
+
+
+def premium_deadline(profile, status, rule_book):
+    """Return the premium processing guarantee date (BUSINESS days), or a list of what's missing."""
+    if profile["opt_type"] == "stem_extension":
+        # [rules.json: premium_processing.available_for_stem_extension]
+        available = rule_book.get("premium_processing.available_for_stem_extension")
+    else:
+        # [rules.json: premium_processing.available_for_initial_opt]
+        available = rule_book.get("premium_processing.available_for_initial_opt")
+    # [rules.json: premium_processing.can_upgrade_pending_case]
+    can_upgrade = rule_book.get("premium_processing.can_upgrade_pending_case")
+    if not (available and can_upgrade):
+        return None, ["premium processing marked unavailable for this case in rules.json"]
+
+    # [rules.json: premium_processing.guarantee_business_days]  (BUSINESS days)
+    guarantee_business_days = rule_book.get("premium_processing.guarantee_business_days")
+    count = add_business_days(status["checked_on"], guarantee_business_days, rule_book)
+    return {
+        "deadline": count["result_date"],
+        "guarantee_business_days": guarantee_business_days,
+        "holidays_skipped": count["holidays_skipped"],
+        "years_without_holiday_list": count["years_without_holiday_list"],
+    }, []
+
+
+def premium_events_and_cost(profile, status, rule_book, premium):
+    """Events and the fee line for requesting premium processing on the check date."""
+    holidays_text = ", ".join(str(day) for day in premium["holidays_skipped"]) or "none"
+    detail = (f"{premium['guarantee_business_days']} BUSINESS days after the request, skipping weekends "
+              f"and federal holidays (skipped: {holidays_text}).")
+    if premium["years_without_holiday_list"]:
+        detail += (f" No holiday list in rules.json for {premium['years_without_holiday_list']}; "
+                   f"the real date may be later.")
+    # [rules.json: disclaimers.premium_processing]
+    detail += " " + rule_book.get("disclaimers.premium_processing")
+    events = [
+        make_event(status["checked_on"], "Premium processing requested", OK,
+                   "Assumes the I-907 is filed on the check date and linked to the pending I-765."),
+        make_event(premium["deadline"], "Premium guarantee date (USCIS action)", OK, detail),
+    ]
+    # [rules.json: fees.premium_processing_i907]
+    cost = fee_line(rule_book, "fees.premium_processing_i907", "Premium processing fee (I-907)",
+                    "added by this scenario")
+    return events, cost
+
+
+def offer_start_event(job_start_date, decision_date, decision_label, moved_from=None):
+    """Event for the job start, marked by whether the decision date falls on or before it."""
+    label = "Job start (moved)" if moved_from else "Job start (offer date)"
+    if decision_date <= job_start_date:
+        status = OK
+        detail = f"{decision_label} ({decision_date}) is on or before this date."
+    else:
+        status = WARNING
+        detail = (f"{decision_label} ({decision_date}) is {calendar_days_between(job_start_date, decision_date)} "
+                  f"calendar days AFTER this date. Work can't begin before the EAD is approved.")
+    if moved_from:
+        detail = (f"Moved {calendar_days_between(moved_from, job_start_date)} calendar days later than "
+                  f"the original {moved_from}. " + detail)
+    return make_event(job_start_date, label, status, detail)
+
+
+def normal_estimate_event(estimate):
+    """Event for the 80th-percentile-style normal processing date, always labeled an ESTIMATE."""
+    percentile = estimate.get("percentile")
+    share = (f"{percentile}% of cases like this are completed within {estimate['months_estimate']} months"
+             if percentile is not None else
+             f"USCIS's published time is {estimate['months_estimate']} months")
+    return make_event(estimate["estimated_approval_date"], "Normal processing ESTIMATE", WARNING,
+                      f"{share} (looked up {estimate['looked_up_date'] or 'NOT RECORDED'}). "
+                      f"{estimate['caveat']}")
+
+
+def missing_estimate_items(estimate):
+    """Name what is missing when no normal processing estimate is available."""
+    return [f"normal processing estimate ({estimate['message']})"]
+
+
+# ---------------------------------------------------------------------------
+# Scenarios
+# ---------------------------------------------------------------------------
+
+def scenario_pay_premium_processing(profile, status, rule_book):
+    """Premium processing requested on the check date; job start stays on the offer date."""
+    result = new_result("pay_premium_processing")
+    missing = check_pending_offer_data(profile, status)
+    premium, premium_missing = (None, []) if missing else premium_deadline(profile, status, rule_book)
+    if missing or premium_missing:
+        return cannot_evaluate(result, missing + premium_missing)
+
+    offer_start = parse_date(profile["offer_start_date"])
+    events, premium_cost = premium_events_and_cost(profile, status, rule_book, premium)
+    result["events"] = common_opt_events(profile, status) + events
+    result["events"].append(offer_start_event(offer_start, premium["deadline"], "Premium guarantee date"))
+    gap_event = unemployment_gap_event(status, offer_start)
+    if gap_event:
+        result["events"].append(gap_event)
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book), premium_cost]
+    stem_possible = status["stem_extension"]["eligible"] is True
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+
+    gap = calendar_days_between(offer_start, premium["deadline"])
+    relation = (f"{gap} calendar days after" if gap > 0 else
+                "on" if gap == 0 else f"{-gap} calendar days before")
+    result["key_figures"]["days_vs_offer_start"] = gap
+    result["key_figures"]["days_vs_offer_start_date"] = "premium guarantee date"
+    result["summary"] = (f"Premium guarantee date {premium['deadline']} is {relation} the {offer_start} "
+                         f"job start.")
+    return result
+
+
+def scenario_negotiate_later_start(profile, status, rule_book):
+    """No premium; job start moves to the later of the card start and the normal processing estimate."""
+    result = new_result("negotiate_later_start")
+    missing = check_pending_offer_data(profile, status)
+    estimate = status["normal_processing_estimate"]
+    if not missing and not estimate["available"]:
+        missing += missing_estimate_items(estimate)
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    offer_start = parse_date(profile["offer_start_date"])
+    card_start = status["opt"]["start_date"]
+    # Earliest date the engine computes: not before the card start, not before the estimate.
+    new_start = max(card_start, estimate["estimated_approval_date"], offer_start)
+    days_later = calendar_days_between(offer_start, new_start)
+
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(make_event(offer_start, "Original offer start (moved away)", OK,
+                                       "Job start is moved off this date in this scenario."))
+    result["events"].append(normal_estimate_event(estimate))
+    result["events"].append(offer_start_event(new_start, estimate["estimated_approval_date"],
+                                              "Normal processing estimate", moved_from=offer_start))
+    # The unemployment clock runs from the card start date. The latest card start
+    # that keeps the gap within the limit (CALENDAR days):
+    unemployment = status["unemployment"]
+    limit = unemployment["unemployment_days_limit"]
+    days_left = limit - unemployment["unemployment_days_used"]
+    latest_safe_card_start = new_start - timedelta(days=days_left)
+    gap_event = unemployment_gap_event(
+        status, new_start,
+        extra_detail=(f"This uses the requested card start date ({card_start}). The gap stays within the "
+                      f"limit only if the card's start date ends up on or after {latest_safe_card_start}."))
+    if gap_event:
+        result["events"].append(gap_event)
+    over_limit = gap_event is not None and gap_event["status"] == VIOLATION
+    if over_limit:
+        # The moved job start is what causes the violation, so it can't read as "ok".
+        for event in result["events"]:
+            if event["label"] == "Job start (moved)":
+                event["status"] = WARNING
+                event["detail"] += " This start date exceeds the unemployment limit (see the violation)."
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)]
+    stem_possible = status["stem_extension"]["eligible"] is True
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+    result["notes"].append(
+        f"{estimate['percentile']}% is a percentile: some cases take longer than "
+        f"{estimate['months_estimate']} months." if estimate.get("percentile") is not None else
+        "The published time isn't a guarantee.")
+
+    result["key_figures"]["days_vs_offer_start"] = days_later
+    result["key_figures"]["days_vs_offer_start_date"] = "moved job start"
+    if over_limit:
+        gap_days = calendar_days_between(card_start, new_start) + unemployment["unemployment_days_used"]
+        result["summary"] = (f"VIOLATION: moving the job start to {new_start} puts {gap_days} unemployment "
+                             f"days after the {card_start} OPT start, over the {limit}-day limit, unless the "
+                             f"card's start date ends up on or after {latest_safe_card_start}.")
+    else:
+        result["summary"] = (f"Job start moves {days_later} calendar days later, from {offer_start} to "
+                             f"{new_start} (the normal processing ESTIMATE date); no added fees.")
+    return result
+
+
+def scenario_wait_and_risk_offer(profile, status, rule_book):
+    """No action: the normal processing estimate shown against the unchanged offer start."""
+    result = new_result("wait_and_risk_offer")
+    missing = check_pending_offer_data(profile, status)
+    estimate = status["normal_processing_estimate"]
+    if not missing and not estimate["available"]:
+        missing += missing_estimate_items(estimate)
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    offer_start = parse_date(profile["offer_start_date"])
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(normal_estimate_event(estimate))
+    result["events"].append(offer_start_event(offer_start, estimate["estimated_approval_date"],
+                                              "Normal processing estimate"))
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)]
+    stem_possible = status["stem_extension"]["eligible"] is True
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+    result["notes"].append("Whether the employer holds the offer past its start date is not modeled.")
+
+    gap = calendar_days_between(offer_start, estimate["estimated_approval_date"])
+    relation = (f"{gap} calendar days after" if gap > 0 else
+                "on" if gap == 0 else f"{-gap} calendar days before")
+    result["key_figures"]["days_vs_offer_start"] = gap
+    result["key_figures"]["days_vs_offer_start_date"] = "normal processing ESTIMATE"
+    result["summary"] = (f"Normal processing ESTIMATE {estimate['estimated_approval_date']} is {relation} "
+                         f"the {offer_start} job start; no added fees.")
+    return result
+
+
+def scenario_premium_plus_short_delay(profile, status, rule_book):
+    """Premium processing on the check date, and the job start moved to the premium guarantee date."""
+    result = new_result("premium_plus_short_delay")
+    missing = check_pending_offer_data(profile, status)
+    premium, premium_missing = (None, []) if missing else premium_deadline(profile, status, rule_book)
+    if missing or premium_missing:
+        return cannot_evaluate(result, missing + premium_missing)
+
+    offer_start = parse_date(profile["offer_start_date"])
+    new_start = max(offer_start, premium["deadline"])
+    days_later = calendar_days_between(offer_start, new_start)
+
+    events, premium_cost = premium_events_and_cost(profile, status, rule_book, premium)
+    result["events"] = common_opt_events(profile, status) + events
+    if days_later:
+        result["events"].append(make_event(offer_start, "Original offer start (moved away)", OK,
+                                           "Job start is moved off this date in this scenario."))
+    result["events"].append(offer_start_event(new_start, premium["deadline"], "Premium guarantee date",
+                                              moved_from=offer_start if days_later else None))
+    gap_event = unemployment_gap_event(status, new_start)
+    if gap_event:
+        result["events"].append(gap_event)
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book), premium_cost]
+    stem_possible = status["stem_extension"]["eligible"] is True
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+    result["key_figures"]["days_vs_offer_start"] = days_later
+    result["key_figures"]["days_vs_offer_start_date"] = "moved job start (premium guarantee date)"
+    result["summary"] = (f"Premium processing requested {status['checked_on']}; job start moves {days_later} "
+                         f"calendar days later, from {offer_start} to {new_start}, the premium guarantee date.")
+    return result
+
+
+def check_unemployed_data(profile, status):
+    """Return a list of missing items for the unemployment-clock scenarios (empty if all present)."""
+    missing = []
+    if profile.get("employment_status") != "unemployed":
+        missing.append("an unemployed student (profile employment_status is not 'unemployed')")
+    elif not status["unemployment"]["clock_running"]:
+        missing.append("an active OPT period with the unemployment clock running")
+    if profile.get("unemployment_days_as_of") is None:
+        missing.append("profile field unemployment_days_as_of")
+    return missing
+
+
+def unemployment_check_date_event(status, rule_book):
+    """Event for where the unemployment count stands on the check date (CALENDAR days)."""
+    unemployment = status["unemployment"]
+    # [rules.json: warning_thresholds.unemployment_days_remaining_warn]  (same threshold the engine uses)
+    warn_threshold = rule_book.get("warning_thresholds.unemployment_days_remaining_warn")
+    return make_event(status["checked_on"], "Unemployment count on check date",
+                      WARNING if unemployment["unemployment_days_remaining"] <= warn_threshold else OK,
+                      f"{unemployment['unemployment_days_used']} of {unemployment['unemployment_days_limit']} "
+                      f"days used, {unemployment['unemployment_days_remaining']} left.")
+
+
+def scenario_find_job_within_limit(profile, status, rule_book):
+    """A qualifying job starts on the last day before the unemployment limit is exceeded."""
+    result = new_result("find_job_within_20_days")
+    missing = check_unemployed_data(profile, status)
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    unemployment = status["unemployment"]
+    limit = unemployment["unemployment_days_limit"]
+    job_start = unemployment["limit_reached_on_if_still_unemployed"]
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(unemployment_check_date_event(status, rule_book))
+    result["events"].append(make_event(job_start, "Qualifying job starts (latest day)", WARNING,
+                                       f"{limit} of {limit} unemployment days used, 0 left. The clock "
+                                       f"stops while qualifying employment continues."))
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)]
+    stem_possible = status["stem_extension"]["eligible"] is True
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+    result["notes"].append(f"Job start set to the latest date the remaining "
+                           f"{unemployment['unemployment_days_remaining']} days allow; an earlier start "
+                           f"leaves more days unused.")
+    # [rules.json: employment_rules.minimum_hours_per_week_to_count_as_employed]
+    min_hours = rule_book.get("employment_rules.minimum_hours_per_week_to_count_as_employed")
+    result["notes"].append(f"Qualifying means at least {min_hours} hours per week and related to the degree.")
+    result["key_figures"]["unemployment_days_used"] = limit
+    result["key_figures"]["unemployment_days_limit"] = limit
+    result["summary"] = (f"A qualifying job starting by {job_start} keeps unemployment at or under "
+                         f"{limit} days; OPT runs to {status['opt']['expiry_date']}.")
+    return result
+
+
+def scenario_find_job_after_limit(profile, status, rule_book):
+    """No qualifying job until after the unemployment limit is exceeded."""
+    result = new_result("find_job_after_limit")
+    missing = check_unemployed_data(profile, status)
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    unemployment = status["unemployment"]
+    limit = unemployment["unemployment_days_limit"]
+    last_day = unemployment["limit_reached_on_if_still_unemployed"]
+    exceeded_on = last_day + ONE_CALENDAR_DAY
+    days_used_on_exceeded_date = limit + ONE_CALENDAR_DAY.days  # one CALENDAR day past the limit
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(unemployment_check_date_event(status, rule_book))
+    result["events"].append(make_event(last_day, "Last unemployment day within limit", WARNING,
+                                       f"{limit} of {limit} unemployment days used."))
+    result["events"].append(make_event(exceeded_on, "Unemployment limit exceeded", VIOLATION,
+                                       f"{days_used_on_exceeded_date} of {limit} days. rules.json doesn't model what "
+                                       f"happens after this. Speak with your DSO."))
+    # The card end date is still printed, but the limit was exceeded first.
+    for event in result["events"]:
+        if event["label"] in ("OPT end (card date)", "Grace period ends"):
+            event["status"] = WARNING
+            event["detail"] = (event["detail"] + " " if event["detail"] else "") + \
+                f"Unemployment limit was already exceeded on {exceeded_on}."
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)]
+    result["total_authorized_months"], _ = months_for_path(profile, rule_book, False)
+    result["months_explanation"] = (f"{result['total_authorized_months']} months printed on the card; the "
+                                    f"limit is exceeded on {exceeded_on}, and rules.json doesn't model "
+                                    f"what happens next")
+    result["key_figures"]["unemployment_days_used"] = days_used_on_exceeded_date
+    result["key_figures"]["unemployment_days_limit"] = limit
+    result["summary"] = (f"Without a qualifying job by {last_day}, unemployment exceeds the {limit}-day "
+                         f"limit on {exceeded_on}.")
+    return result
+
+
+def find_offer(profile, everify_value):
+    """Return the first competing offer with the given E-Verify status, or None."""
+    for offer in profile.get("competing_offers", []):
+        if offer.get("everify") is everify_value:
+            return offer
+    return None
+
+
+def scenario_accept_employer(profile, status, rule_book, everify_value):
+    """Accept the competing offer whose E-Verify status matches, and show total authorized time."""
+    name = "accept_everify_employer" if everify_value else "accept_non_everify_employer"
+    result = new_result(name)
+    offer = find_offer(profile, everify_value)
+    missing = []
+    if offer is None:
+        missing.append(f"a competing offer with everify = {str(everify_value).lower()}")
+    elif not offer.get("start_date"):
+        missing.append(f"start_date for the {offer['employer']} offer")
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    job_start = parse_date(offer["start_date"])
+    opt = status["opt"]
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(make_event(job_start, f"Job start at {offer['employer']}", OK))
+    gap_event = unemployment_gap_event(status, job_start)
+    if gap_event:
+        result["events"].append(gap_event)
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)]
+
+    # [rules.json: stem_extension.employer_must_be_everify]
+    everify_required = rule_book.get("stem_extension.employer_must_be_everify")
+    stem_possible = bool(profile.get("stem_designated")) and (everify_value or not everify_required)
+
+    if stem_possible:
+        stem_events, stem_notes, stem_end, stem_fee = stem_extension_events(profile, status, rule_book)
+        # Grace period applies after the last authorized day, so drop the initial-OPT one.
+        result["events"] = [event for event in result["events"] if event["label"] != "Grace period ends"]
+        result["events"] += stem_events
+        result["notes"] += stem_notes
+        result["costs"].append(stem_fee)
+    else:
+        result["notes"].append(f"{offer['employer']} is not enrolled in E-Verify, so no STEM extension "
+                               f"through this employer.")
+
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+    last_day = stem_end if stem_possible else opt["expiry_date"]
+    result["summary"] = (f"{offer['employer']}: {result['total_authorized_months']} total authorized months, "
+                         f"through {last_day}" + (" if the STEM extension is approved." if stem_possible else "."))
+    return result
+
+
+def scenario_take_any_qualifying_employment(profile, status, rule_book, options=None):
+    """Any job meeting the minimum-hours rule (and related to the degree) starts by the limit date."""
+    options = options or {}
+    result = new_result("take_any_qualifying_employment")
+    missing = check_unemployed_data(profile, status)
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    unemployment = status["unemployment"]
+    limit = unemployment["unemployment_days_limit"]
+    limit_date = unemployment["limit_reached_on_if_still_unemployed"]
+    # Job start: from options (e.g. set in the UI), otherwise the latest day the limit allows.
+    job_start = parse_date(options.get("job_start_date")) or limit_date
+    days_used_at_start = unemployment["unemployment_days_used"] + calendar_days_between(status["checked_on"], job_start)
+
+    # [rules.json: employment_rules.minimum_hours_per_week_to_count_as_employed]
+    min_hours = rule_book.get("employment_rules.minimum_hours_per_week_to_count_as_employed")
+    hours_note = rule_book.rules["employment_rules"]["minimum_hours_per_week_to_count_as_employed"].get("note", "")
+    # [rules.json: employment_rules.employment_must_relate_to_degree]
+    must_relate = rule_book.get("employment_rules.employment_must_relate_to_degree")
+    # [rules.json: employment_rules.unpaid_work_can_count]
+    unpaid_rule = rule_book.get("employment_rules.unpaid_work_can_count")
+    unpaid_status = rule_book.rules["employment_rules"]["unpaid_work_can_count"].get("verification_status")
+
+    conditions = f"at least {min_hours} hours per week"
+    if must_relate:
+        conditions += f" and related to her degree ({profile.get('major')})"
+
+    result["key_figures"]["unemployment_days_used"] = days_used_at_start
+    result["key_figures"]["unemployment_days_limit"] = limit
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(unemployment_check_date_event(status, rule_book))
+    if days_used_at_start > limit:
+        result["events"].append(make_event(job_start, "Job starts AFTER the limit was exceeded", VIOLATION,
+                                           f"{days_used_at_start} of {limit} unemployment days used by this date."))
+        result["summary"] = (f"A job starting {job_start} comes after the {limit}-day limit is exceeded "
+                             f"({days_used_at_start} of {limit} days).")
+    else:
+        result["events"].append(make_event(
+            job_start, "Any qualifying job starts; unemployment clock stops", OK if job_start < limit_date else WARNING,
+            f"Counts only if the job is {conditions}. Clock stops at {days_used_at_start} of {limit} days "
+            f"and stays there while that employment continues."))
+        result["summary"] = (f"Any job of {conditions}, starting {job_start}, stops the unemployment clock "
+                             f"at {days_used_at_start} of {limit} days; OPT runs to {status['opt']['expiry_date']}.")
+
+    result["notes"].append(f"Below {min_hours} hours per week: {hours_note}")
+    if must_relate:
+        result["notes"].append("rules.json requires the employment to relate to the degree. Any job "
+                               "outside the field may not count.")
+    result["notes"].append(f"Unpaid work: rules.json marks this {unpaid_rule} ({unpaid_status}). Check with the DSO.")
+    result["notes"].append("Self-employment and volunteer work are not modeled by this tool.")
+    if not options.get("job_start_date"):
+        result["notes"].append(f"Job start set to the latest date the remaining "
+                               f"{unemployment['unemployment_days_remaining']} days allow; it can be changed.")
+
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)]
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, False)
+    return result
+
+
+def scenario_switch_employers_later(profile, status, rule_book, options=None):
+    """Start at the non-E-Verify employer, then switch to an E-Verify employer before the STEM deadline."""
+    options = options or {}
+    result = new_result("switch_employers_later")
+    first_offer = find_offer(profile, False)
+    missing = []
+    if first_offer is None or not first_offer.get("start_date"):
+        missing.append("a competing offer with everify = false and a start_date")
+    if not profile.get("stem_designated"):
+        missing.append("a STEM-designated degree (profile stem_designated is not true)")
+    if missing:
+        return cannot_evaluate(result, missing)
+
+    opt = status["opt"]
+    unemployment = status["unemployment"]
+    # During initial OPT the initial limit applies.
+    limit = unemployment["unemployment_days_limit"]
+    first_start = parse_date(first_offer["start_date"])
+    days_used_before_first_job = unemployment["unemployment_days_used"] + calendar_days_between(opt["start_date"], first_start)
+    days_left_for_switch = limit - days_used_before_first_job
+
+    stem_events, stem_notes, stem_end, stem_fee = stem_extension_events(profile, status, rule_book)
+    stem_deadline = status["filing_windows"]["stem_extension"].get("closes_on")
+
+    result["events"] = [event for event in common_opt_events(profile, status) if event["label"] != "Grace period ends"]
+    result["events"].append(make_event(first_start, f"Job start at {first_offer['employer']} (not E-Verify)", OK,
+                                       "No STEM extension is possible through this employer."))
+    gap_event = unemployment_gap_event(status, first_start)
+    if gap_event:
+        result["events"].append(gap_event)
+    result["events"] += stem_events
+    result["notes"] += stem_notes
+    result["notes"].append(f"The STEM application needs an E-Verify employer, and must be filed by "
+                           f"{stem_deadline}.")
+
+    last_day_first_job = parse_date(options.get("last_day_at_first_employer"))
+    new_employer_start = parse_date(options.get("new_employer_start_date"))
+    new_employer = options.get("new_employer_name", "the E-Verify employer")
+
+    if not (last_day_first_job and new_employer_start):
+        # No switch dates: show the limits the switch has to fit inside.
+        result["missing_data"].append("switch dates (last_day_at_first_employer, new_employer_start_date) "
+                                      "are not in the profile, so the gap isn't dated")
+        result["notes"].append(f"Between jobs, every CALENDAR day without qualifying employment counts as "
+                               f"unemployment. {days_left_for_switch} of {limit} days are left after the "
+                               f"{days_used_before_first_job} days before {first_offer['employer']} starts.")
+        result["costs"] = [filing_fee_already_paid(profile, rule_book), stem_fee]
+        result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, True)
+        result["summary"] = (f"Extension stays possible if the E-Verify job starts by {stem_deadline} and the "
+                             f"gap between jobs is no more than {days_left_for_switch} calendar days; switch "
+                             f"dates aren't in the profile.")
+        return result
+
+    # Unemployed days between jobs: the days strictly between the last day worked
+    # and the first day at the new job (CALENDAR days).
+    gap_between_jobs = calendar_days_between(last_day_first_job, new_employer_start) - ONE_CALENDAR_DAY.days
+    total_days_used = days_used_before_first_job + max(gap_between_jobs, 0)
+    over_limit = total_days_used > limit
+    after_deadline = stem_deadline is not None and new_employer_start > stem_deadline
+
+    result["events"].append(make_event(last_day_first_job, f"Last day at {first_offer['employer']}", OK))
+    result["events"].append(make_event(
+        new_employer_start, f"Job start at {new_employer} (E-Verify)", VIOLATION if over_limit else OK,
+        f"{gap_between_jobs} calendar days between jobs count as unemployment: {total_days_used} of {limit} "
+        f"days used." + (" That is more than the limit." if over_limit else "")))
+    if after_deadline:
+        result["events"].append(make_event(new_employer_start, "E-Verify job starts after STEM filing deadline",
+                                           VIOLATION, f"The STEM application had to be filed by {stem_deadline}."))
+
+    stem_still_possible = not (over_limit or after_deadline)
+    result["costs"] = [filing_fee_already_paid(profile, rule_book)] + ([stem_fee] if stem_still_possible else [])
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book,
+                                                                                      stem_still_possible)
+    if stem_still_possible:
+        result["summary"] = (f"The switch costs {gap_between_jobs} unemployment days ({total_days_used} of {limit} "
+                             f"used); the E-Verify job starts by {stem_deadline}, so the STEM extension is still "
+                             f"possible.")
+    else:
+        reason = "the unemployment limit is exceeded" if over_limit else "the E-Verify job starts after the STEM deadline"
+        result["summary"] = (f"The switch costs {gap_between_jobs} unemployment days ({total_days_used} of {limit} "
+                             f"used); the STEM extension is not possible on this path because {reason}.")
+    return result
+
+
+SCENARIO_FUNCTIONS = {
+    "pay_premium_processing": scenario_pay_premium_processing,
+    "negotiate_later_start": scenario_negotiate_later_start,
+    "wait_and_risk_offer": scenario_wait_and_risk_offer,
+    "premium_plus_short_delay": scenario_premium_plus_short_delay,
+    "find_job_within_20_days": scenario_find_job_within_limit,
+    "find_job_after_limit": scenario_find_job_after_limit,
+    "accept_everify_employer":
+        lambda profile, status, rule_book: scenario_accept_employer(profile, status, rule_book, True),
+    "accept_non_everify_employer":
+        lambda profile, status, rule_book: scenario_accept_employer(profile, status, rule_book, False),
+}
+
+# Scenarios that accept extra inputs (dates the UI can set). Others take none.
+SCENARIOS_WITH_OPTIONS = {
+    "take_any_qualifying_employment": scenario_take_any_qualifying_employment,
+    "switch_employers_later": scenario_switch_employers_later,
+}
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+def compare_scenarios(profile, scenario_names=None, on_date=None, rules=None, processing_times=None,
+                      scenario_options=None):
+    """Return a dated timeline for each scenario, in the order given, for side-by-side display."""
+    # scenario_options: {scenario_name: {option: value}}, e.g. switch dates set in the UI.
+    scenario_options = scenario_options or {}
+    rules = rules if rules is not None else load_rules()
+    processing_times = processing_times if processing_times is not None else load_processing_times()
+    on_date = on_date if on_date is not None else load_demo_check_date()
+    scenario_names = scenario_names if scenario_names is not None else profile.get("scenarios_to_test", [])
+
+    status = get_status(profile, on_date, rules, processing_times)
+    rule_book = RuleBook(rules)
+    results = []
+    for scenario_name in scenario_names:
+        result = new_result(scenario_name)
+        if status["unhandled_case"]:
+            result = cannot_evaluate(result, status["unhandled_reasons"])
+            result["summary"] = status["message"]
+        elif scenario_name in SCENARIOS_WITH_OPTIONS:
+            result = SCENARIOS_WITH_OPTIONS[scenario_name](profile, status, rule_book,
+                                                           scenario_options.get(scenario_name))
+        elif scenario_name not in SCENARIO_FUNCTIONS:
+            result["evaluable"] = False
+            result["summary"] = f"Not built yet: the comparator has no '{scenario_name}' scenario."
+        else:
+            result = SCENARIO_FUNCTIONS[scenario_name](profile, status, rule_book)
+        result["events"].sort(key=lambda event: event["date"])
+        results.append(result)
+
+    return {
+        "student": profile.get("name"),
+        "checked_on": status["checked_on"],
+        "disclaimer": status["disclaimer"],
+        "scenarios": results,
+    }

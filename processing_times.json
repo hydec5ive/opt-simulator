@@ -1,0 +1,23 @@
+{
+  "_comment": "Normal USCIS processing times, ENTERED BY HAND from the USCIS processing times page. The USCIS API blocks automated requests, so this file is never fetched by code. A human looks up the number, enters it here with the date and their name, and the engine reads only this file (works offline). See README_DATA.md for step-by-step instructions.",
+  "_schema_version": "0.2",
+
+  "source_url": "https://egov.uscis.gov/processing-times/",
+  "form": "I-765",
+  "category": "Based on a request by a qualified F-1 academic student [(c)(3)]",
+  "looked_up_date": "2026-12-02",
+  "looked_up_by": "Harry",
+
+  "percentile_completed_within": 80,
+  "_percentile_note": "USCIS reports the time within which this percentage of cases are completed. The engine uses this number in its wording, so update it if USCIS changes the percentile.",
+
+  "service_centers": {
+    "Service Center Operations (SCOPS)": {
+      "months_estimate": 6,
+      "verification_status": "VERIFIED",
+      "note": "USCIS lists this category under SCOPS. A banner on the page says a specific service center location is no longer an accurate representation of where a case is processed."
+    }
+  },
+
+  "_uscis_caveat": "80% of cases are completed within this time. This is a percentile, not an average or a guarantee."
+}

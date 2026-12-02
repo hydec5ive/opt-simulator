@@ -1,0 +1,286 @@
+{
+  "_comment": "SINGLE SOURCE OF TRUTH for every OPT rule, fee, and deadline. No rule, fee, or duration may be hard-coded anywhere else in the application. Every entry must carry a source_url and a verified_date before the demo.",
+  "_schema_version": "0.1",
+  "_last_reviewed": "NOT YET REVIEWED",
+  "_reviewer": "NOT YET ASSIGNED",
+
+  "_verification_status_key": {
+    "VERIFIED": "A human opened the source_url and confirmed this value",
+    "NEEDS_VERIFICATION": "Value looks right but no human has confirmed it against the primary source",
+    "UNKNOWN": "Value is a placeholder, do not rely on it"
+  },
+
+  "initial_opt": {
+    "duration_months": {
+      "value": 12,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
+      "verified_date": null,
+      "note": "Total post-completion OPT available per education level"
+    },
+    "unemployment_days_limit": {
+      "value": 90,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://studyinthestates.dhs.gov/students/training-opportunities-in-the-united-states/f-1-opt-unemployment",
+      "verified_date": null,
+      "note": "Aggregate unemployment days allowed during post-completion OPT"
+    },
+    "filing_window_days_before_program_end": {
+      "value": 90,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Earliest the I-765 may be filed, relative to the program end date"
+    },
+    "filing_window_days_after_program_end": {
+      "value": 60,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Latest the I-765 may be filed, relative to the program end date"
+    },
+    "days_after_dso_recommendation_to_file": {
+      "value": 30,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "I-765 must be filed within this many days of the DSO's OPT recommendation in SEVIS"
+    },
+    "grace_period_days_after_opt_ends": {
+      "value": 60,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Days to depart, change status, or transfer after OPT ends"
+    },
+    "unemployment_count_as_of_date_required": {
+      "value": true,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Profiles must state the date their unemployment_days_used count was taken (unemployment_days_as_of), so the engine can project it forward"
+    }
+  },
+
+  "stem_extension": {
+    "duration_months": {
+      "value": 24,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
+      "verified_date": null,
+      "note": "Additional months on top of initial OPT"
+    },
+    "total_unemployment_days_limit": {
+      "value": 150,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "CUMULATIVE across initial OPT plus the extension, not an additional 150"
+    },
+    "employer_must_be_everify": {
+      "value": true,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "The single biggest factor in the stay-or-switch decision"
+    },
+    "filing_window_days_before_opt_expiry": {
+      "value": 90,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Earliest the extension application may be filed"
+    },
+    "filing_deadline_rule": {
+      "value": "before_current_opt_expires",
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "The extension application must be filed before the current OPT end date"
+    },
+    "requires_training_plan_form": {
+      "value": "I-983",
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Mentioned in output as a requirement; the tool does not manage the form"
+    },
+    "reporting_interval_months": {
+      "value": 6,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Validation reporting cadence during the extension"
+    }
+  },
+
+  "fees": {
+    "i765_filing_online": {
+      "value": 470,
+      "currency": "USD",
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/g-1055",
+      "verified_date": null,
+      "note": "Confirm against the current G-1055 fee schedule edition"
+    },
+    "i765_filing_paper": {
+      "value": 520,
+      "currency": "USD",
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/g-1055",
+      "verified_date": null,
+      "note": "Confirm against the current G-1055 fee schedule edition"
+    },
+    "i765_stem_extension": {
+      "value": 470,
+      "currency": "USD",
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/g-1055",
+      "verified_date": null,
+      "note": "The STEM extension requires a new I-765 filing. Value copied from i765_filing_online. Whoever verifies this should confirm on the G-1055 fee schedule whether the STEM extension amount matches the initial filing fee."
+    },
+    "premium_processing_i907": {
+      "value": 1780,
+      "currency": "USD",
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/forms/all-forms/how-do-i-request-premium-processing",
+      "verified_date": null,
+      "effective_date": "2026-03-01",
+      "note": "Paid IN ADDITION to the I-765 filing fee. Check for a newer G-1055 edition before the demo."
+    },
+    "typical_dso_service_fee_range": {
+      "value": [100, 550],
+      "currency": "USD",
+      "verification_status": "UNKNOWN",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Varies by school. Treat as an estimate only, or omit from the tool."
+    }
+  },
+
+  "premium_processing": {
+    "guarantee_business_days": {
+      "value": 30,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/forms/all-forms/how-do-i-request-premium-processing",
+      "verified_date": null,
+      "note": "BUSINESS days, not calendar days. The engine must not confuse the two."
+    },
+    "available_for_initial_opt": {
+      "value": true,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null
+    },
+    "available_for_stem_extension": {
+      "value": true,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null
+    },
+    "can_upgrade_pending_case": {
+      "value": true,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "File the I-907 and link it to the pending I-765 receipt"
+    },
+    "improves_approval_odds": {
+      "value": false,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Speed only, not outcome. The tool must state this clearly."
+    }
+  },
+
+  "federal_holidays": {
+    "value": [
+      {"date": "2026-01-01", "name": "New Year's Day"},
+      {"date": "2026-01-19", "name": "Birthday of Martin Luther King, Jr."},
+      {"date": "2026-02-16", "name": "Washington's Birthday"},
+      {"date": "2026-05-25", "name": "Memorial Day"},
+      {"date": "2026-06-19", "name": "Juneteenth National Independence Day"},
+      {"date": "2026-07-03", "name": "Independence Day (observed; July 4 is a Saturday)"},
+      {"date": "2026-09-07", "name": "Labor Day"},
+      {"date": "2026-10-12", "name": "Columbus Day"},
+      {"date": "2026-11-11", "name": "Veterans Day"},
+      {"date": "2026-11-26", "name": "Thanksgiving Day"},
+      {"date": "2026-12-25", "name": "Christmas Day"},
+      {"date": "2027-01-01", "name": "New Year's Day"},
+      {"date": "2027-01-18", "name": "Birthday of Martin Luther King, Jr."},
+      {"date": "2027-02-15", "name": "Washington's Birthday"},
+      {"date": "2027-05-31", "name": "Memorial Day"},
+      {"date": "2027-06-18", "name": "Juneteenth National Independence Day (observed; June 19 is a Saturday)"},
+      {"date": "2027-07-05", "name": "Independence Day (observed; July 4 is a Sunday)"},
+      {"date": "2027-09-06", "name": "Labor Day"},
+      {"date": "2027-10-11", "name": "Columbus Day"},
+      {"date": "2027-11-11", "name": "Veterans Day"},
+      {"date": "2027-11-25", "name": "Thanksgiving Day"},
+      {"date": "2027-12-24", "name": "Christmas Day (observed; December 25 is a Saturday)"}
+    ],
+    "years_covered": [2026, 2027],
+    "verification_status": "NEEDS_VERIFICATION",
+    "source_url": "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/",
+    "verified_date": null,
+    "note": "OBSERVED dates (the days federal offices are closed), as listed in OPM's 2026 and 2027 schedules. Business-day counts skip weekends and these dates. Not included: 2027-12-31 (New Year's Day 2028 observed), which OPM lists in its 2028 schedule. Counts that run past the years covered will warn."
+  },
+
+  "employment_rules": {
+    "may_work_before_ead_approved": {
+      "value": false,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Work may not begin before the EAD is approved AND the card's start date is reached"
+    },
+    "minimum_hours_per_week_to_count_as_employed": {
+      "value": 20,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Below this, the days may count toward the unemployment limit"
+    },
+    "employment_must_relate_to_degree": {
+      "value": true,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": null,
+      "verified_date": null
+    },
+    "unpaid_work_can_count": {
+      "value": "CONDITIONAL",
+      "verification_status": "UNKNOWN",
+      "source_url": null,
+      "verified_date": null,
+      "note": "Rules differ between initial OPT and the STEM extension. Verify both, or route this case to the DSO."
+    }
+  },
+
+  "warning_thresholds": {
+    "_comment": "These are OUR product decisions, not government rules. They control when the UI shows a warning.",
+    "unemployment_days_remaining_warn": 30,
+    "unemployment_days_remaining_urgent": 14,
+    "filing_window_closing_warn_days": 30,
+    "opt_expiry_warn_days": 90,
+    "stem_filing_window_warn_days": 45
+  },
+
+  "disclaimers": {
+    "global": "This tool is not legal advice. It shows what published rules imply for the dates you entered. Confirm every date and decision with your DSO before acting.",
+    "premium_processing": "Premium processing affects speed only, not whether your application is approved.",
+    "unhandled_case": "This situation involves rules this tool does not model. Please speak with your DSO."
+  },
+
+  "rules_not_modeled": {
+    "_comment": "Cases the tool deliberately does not handle. Any profile matching these must show the unhandled_case disclaimer.",
+    "items": [
+      "H-1B cap-gap extension",
+      "Travel while an application is pending",
+      "Change of status to another visa category",
+      "Pre-completion OPT",
+      "Self-employment and volunteer work edge cases",
+      "SEVIS transfers between schools",
+      "Second OPT at a higher education level"
+    ]
+  }
+}
