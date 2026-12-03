@@ -4,9 +4,13 @@ OPT Timeline Simulator: web page (Streamlit).
 Start it with:
     streamlit run app.py --browser.gatherUsageStats false
 
-One page, three sections, top to bottom:
+One page, top to bottom:
   1. Who are you?            pick a demo profile, or enter your own situation
                              (custom_profile.py builds the profile), and a check date
+  2. Where you stand today   one headline sentence, then every risk
+  3. Your options            each scenario side by side
+  Your dates and details     the engine's dates, unemployment days, STEM
+                             eligibility and filing windows (collapsed)
   2. Where you stand today   the engine's status and risks (collapsed; VIOLATION
                              and URGENT risks always shown above it)
   3. Your options            each scenario side by side, in profile order
@@ -17,7 +21,8 @@ Ground rules this page follows
   profiles.json and processing_times.json. This file computes no rule values.
   A student's own answers are turned into a profile by custom_profile.py.
 - Every number shows its source (hover the small "?" or read the caption).
-  Anything not VERIFIED gets a visible "needs verification" badge.
+  Sources and "needs verification" badges show when the "Show sources and
+  verification" toggle is on; the hover tooltips carry them either way.
 - It describes outcomes only: no ranking, no picking, no advice words.
 - Offline: it reads local files only. Nothing is saved or written to disk.
 """
@@ -71,23 +76,59 @@ def source_text(paths):
 
 
 def verification_badge(statuses):
-    """A visible badge if any of the given statuses is not VERIFIED, else an empty string."""
+    """A badge saying whether the given statuses are verified; empty while sources are hidden."""
+    if not show_sources:
+        return ""
     if any(status not in ("VERIFIED", "PRODUCT DECISION") for status in statuses):
         return ":orange-badge[needs verification]"
     return ":green-badge[verified]"
 
 
-def show_number(label, value, rule_paths=(), other_source=None):
-    """Show one number with its source as a tooltip and a small caption with a verification badge."""
+def number_sources(rule_paths=(), other_source=None):
+    """Tooltip text naming where a number comes from (always available on hover)."""
     sources = source_text(rule_paths) if rule_paths else ""
     if other_source:
         sources = (sources + " · " if sources else "") + other_source
-    st.metric(label, str(value), help=sources or None)
-    statuses = [rule_status(path) for path in rule_paths]
-    if statuses:
-        st.caption(f"{verification_badge(statuses)} source: {safe_markdown(', '.join(rule_paths))}")
-    elif other_source:
-        st.caption(f"source: {safe_markdown(other_source)}")
+    return sources or None
+
+
+def source_line(rule_paths=(), other_source=None):
+    """The visible 'source: ...' line with its verification badge (shown only when sources are on)."""
+    if rule_paths:
+        statuses = [rule_status(path) for path in rule_paths]
+        return f"{verification_badge(statuses)} source: {safe_markdown(', '.join(rule_paths))}"
+    if other_source:
+        return f"source: {safe_markdown(other_source)}"
+    return ""
+
+
+def source_caption(text):
+    """A caption about sources or verification, shown only when sources are on."""
+    if show_sources and text:
+        st.caption(text)
+
+
+def show_number(label, value, rule_paths=(), other_source=None):
+    """Show one number with its source as a tooltip, and a source caption when sources are on."""
+    st.metric(label, str(value), help=number_sources(rule_paths, other_source))
+    source_caption(source_line(rule_paths, other_source))
+
+
+def detail_table(rows):
+    """A compact table, one line per figure: label (source on hover) and value.
+
+    rows: (label, value, rule_paths, other_source). With sources on, a third
+    column shows each source and its verification badge.
+    """
+    # Half width while sources are hidden, so each value sits close to its label.
+    holder = st.container() if show_sources else st.columns([5, 7])[0]
+    with holder, st.container(border=True):
+        for label, value, rule_paths, other_source in rows:
+            columns = st.columns([3, 2, 5] if show_sources else [3, 2], vertical_alignment="center")
+            columns[0].markdown(safe_markdown(label), help=number_sources(rule_paths, other_source))
+            columns[1].markdown(f"**{safe_markdown(value)}**")
+            if show_sources:
+                columns[2].caption(source_line(rule_paths, other_source))
 
 
 def short_description(profile):
@@ -108,6 +149,9 @@ def show_disclaimer():
 
 st.title("OPT Timeline Simulator")
 show_disclaimer()
+show_sources = st.toggle("Show sources and verification", value=False)
+if not show_sources:
+    st.caption("Turn this on to see where each number comes from.")
 
 # ---------------------------------------------------------------------------
 # Section 1: Who are you?
@@ -285,7 +329,7 @@ with st.container(border=True):
         for offer in profile.get("competing_offers", []):
             st.write(f"Offer: {offer['employer']} (E-Verify: {yes_no_text(offer.get('everify'))}), "
                      f"starts {offer['start_date'] or 'not entered'}")
-    st.caption(f"source: {profile_source}")
+    source_caption(f"source: {profile_source}")
 
 # ---------------------------------------------------------------------------
 # Section 2: Where you stand today
@@ -323,153 +367,94 @@ def show_risk(risk):
         st.info(f":blue-badge[INFO] {message}", icon="ℹ️")
 
 
-# VIOLATION and URGENT items, and unhandled cases, stay visible outside the collapsed panel.
+def plural(count, word):
+    """'1 day', '20 days'."""
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+def next_deadline(status):
+    """The nearest upcoming deadline on or after the check date, as (date, labels), or None."""
+    windows, opt, unemployment = status["filing_windows"], status["opt"], status["unemployment"]
+    deadlines = []
+    if not windows["initial_opt"].get("filed_on") and windows["initial_opt"].get("closes_on"):
+        deadlines.append((windows["initial_opt"]["closes_on"], "initial OPT filing window closes"))
+    if windows["stem_extension"].get("closes_on"):
+        deadlines.append((windows["stem_extension"]["closes_on"], "STEM extension filing deadline"))
+    if opt["expiry_date"]:
+        deadlines.append((opt["expiry_date"], "OPT end date"))
+    if unemployment["limit_reached_on_if_still_unemployed"]:
+        deadlines.append((unemployment["limit_reached_on_if_still_unemployed"], "unemployment limit reached"))
+    upcoming = [deadline for deadline in deadlines if deadline[0] >= status["checked_on"]]
+    if not upcoming:
+        return None
+    next_date = min(deadline_date for deadline_date, _ in upcoming)
+    return next_date, " and ".join(label for deadline_date, label in upcoming if deadline_date == next_date)
+
+
+def risk_headline(risk):
+    """One or two plain sentences for a risk, from the figures the engine attached to it."""
+    facts, kind = risk.get("facts", {}), risk.get("kind")
+    if kind == "unemployment_over_limit":
+        return f"You've used {facts['used']} unemployment days, over the {facts['limit']}-day limit."
+    if kind == "unemployment_low":
+        return (f"You have {plural(facts['remaining'], 'unemployment day')} left. Without a qualifying job "
+                f"by {facts['limit_date']}, you go over the unemployment limit.")
+    if kind == "unemployment_count_unreliable":
+        return "Your unemployment count has no \"counted as of\" date, so it can't be brought up to today."
+    if kind == "offer_before_card_start":
+        return (f"Your offer starts {facts['offer_start_date']}, {plural(facts['gap'], 'day')} before your "
+                f"OPT start date ({facts['opt_start']}). Work can't begin before the card's start date.")
+    if kind == "pending_offer":
+        text = (f"Your application is pending. Your offer starts in {plural(facts['calendar_days_to_offer'], 'day')} "
+                f"({facts['offer_start_date']})")
+        gap = facts.get("estimate_days_after_offer")
+        if gap is None:
+            return text + "."
+        if gap == 0:
+            return text + ", and normal processing points to that same day."
+        return text + f", and normal processing points to {plural(abs(gap), 'day')} {'after' if gap > 0 else 'before'} that."
+    if kind == "filed_outside_window":
+        return f"Your application was filed outside the filing window. {facts['filing_note']}"
+    if kind == "filing_window_closing":
+        return (f"You haven't filed yet, and the filing window closes in {plural(facts['days_left'], 'day')} "
+                f"({facts['closes_on']}).")
+    if kind == "filing_window_closed":
+        return f"The filing window closed on {facts['closes_on']}, and no filing date is recorded."
+    if kind == "stem_window_closing":
+        return f"Your STEM extension filing deadline is {facts['closes_on']}, {plural(facts['days_left'], 'day')} away."
+    if kind == "opt_expiring":
+        return f"Your OPT ends in {plural(facts['days'], 'day')} ({facts['expiry_date']})."
+    if kind == "opt_expired":
+        return f"Your OPT ended on {facts['expiry_date']}. The grace period ends {facts['grace_end']}."
+    return one_line(risk["message"])
+
+
+def headline(status):
+    """The single most important thing right now, as (level, text): the most serious risk, else the next deadline."""
+    if status["unhandled_case"]:
+        return "VIOLATION", status["message"]
+    serious = [risk for risk in status["risks"] if risk["level"] in ("VIOLATION", "URGENT", "WARNING")]
+    if serious:
+        return serious[0]["level"], risk_headline(serious[0])  # the engine sorts risks most serious first
+    upcoming = next_deadline(status)
+    if upcoming:
+        return "OK", f"You're on track. Your next deadline is {upcoming[0]} ({upcoming[1]})."
+    return "OK", "You're on track. No upcoming deadline can be worked out from the dates entered."
+
+
+st.header("2. Where you stand today")
+level, headline_text = headline(status)
+headline_box = {"VIOLATION": st.error, "URGENT": st.warning, "WARNING": st.warning}.get(level, st.success)
+headline_icon = {"VIOLATION": "🛑", "URGENT": "🟠", "WARNING": "⚠️"}.get(level, "✅")
+headline_box(f"#### {safe_markdown(headline_text)}", icon=headline_icon)
+
 if status["unhandled_case"]:
-    st.error(safe_markdown(status["message"]), icon="🛑")
     for reason in status["unhandled_reasons"]:
         st.write(f"- {safe_markdown(reason)}")
 else:
     for risk in status["risks"]:
-        if risk["level"] in ("VIOLATION", "URGENT"):
-            show_risk(risk)
-
-with st.expander("Where you stand today", expanded=False):
-    if status["unhandled_case"]:
-        st.write("See the message above.")
-    else:
-        opt = status["opt"]
-        unemployment = status["unemployment"]
-        unemployment_limit_path = ("stem_extension.total_unemployment_days_limit"
-                                   if profile["opt_type"] == "stem_extension"
-                                   else "initial_opt.unemployment_days_limit")
-
-        # --- OPT dates ---
-        st.subheader("OPT dates")
-        st.caption(f"Phase on {check_date}: **{opt['phase']}**")
-        if opt["start_date"] is not None:
-            date_cols = st.columns(3)
-            with date_cols[0]:
-                show_number("OPT start", opt["start_date"],
-                            other_source=f"{profile_source} → " + ("opt_requested_start_date" if opt["expiry_is_expected"]
-                                                               else "opt_approved_start_date"))
-            with date_cols[1]:
-                if opt["expiry_is_expected"]:
-                    show_number("Expected OPT end", opt["expiry_date"], ["initial_opt.duration_months"],
-                                other_source=f"requested start date in {profile_source}")
-                else:
-                    show_number("OPT end (card date)", opt["expiry_date"],
-                                other_source=f"{profile_source} → opt_approved_end_date")
-            with date_cols[2]:
-                show_number("Grace period ends", opt["grace_period_end_date"],
-                            ["initial_opt.grace_period_days_after_opt_ends"])
-        for note in opt["notes"]:
-            st.caption(safe_markdown(note))
-
-        estimate = status["normal_processing_estimate"]
-        if estimate["applies"]:
-            looked_up = processing_times.get("looked_up_date") if processing_times else None
-            center_status = estimate.get("verification_status") or "not entered"
-            badge = verification_badge([center_status]) if estimate["available"] else ":orange-badge[not entered]"
-            st.info(safe_markdown(estimate["message"]), icon="📅")
-            st.caption(f"{badge} source: processing_times.json (looked up {looked_up or 'not recorded'}, "
-                       f"by {processing_times.get('looked_up_by') if processing_times else 'n/a'})")
-
-        # --- Unemployment ---
-        st.subheader("Unemployment days (calendar days)")
-        unemployment_cols = st.columns(4)
-        with unemployment_cols[0]:
-            show_number("Limit", unemployment["unemployment_days_limit"], [unemployment_limit_path])
-        with unemployment_cols[1]:
-            show_number("Used", unemployment["unemployment_days_used"],
-                        other_source=f"{profile_source} → unemployment_days_used "
-                                     f"(as of {unemployment['unemployment_days_as_of']})")
-        with unemployment_cols[2]:
-            show_number("Remaining", unemployment["unemployment_days_remaining"], [unemployment_limit_path],
-                        other_source=f"minus days used ({profile_source})")
-        with unemployment_cols[3]:
-            if unemployment["limit_reached_on_if_still_unemployed"]:
-                show_number("Limit reached on (if still unemployed)",
-                            unemployment["limit_reached_on_if_still_unemployed"], [unemployment_limit_path])
-            else:
-                st.metric("Clock running", "no")
-                st.caption("The clock runs only while unemployed during an active OPT period.")
-        for note in unemployment["notes"]:
-            st.caption(safe_markdown(note))
-
-        # --- STEM extension ---
-        st.subheader("STEM extension eligibility")
-        stem = status["stem_extension"]
-        eligible_text = {True: "Eligible", False: "Not eligible"}.get(stem["eligible"], str(stem["eligible"]).capitalize())
-        st.markdown(f"**{safe_markdown(eligible_text)}**",
-                    help=source_text(["stem_extension.employer_must_be_everify"]))
-        for reason in stem["reasons"]:
-            st.write(f"- {safe_markdown(reason)}")
-        st.caption(f"{verification_badge([rule_status('stem_extension.employer_must_be_everify')])} "
-                   f"source: stem_extension.employer_must_be_everify")
-
-        # --- Filing windows ---
-        st.subheader("Filing windows")
-        windows = status["filing_windows"]
-        window_cols = st.columns(2)
-        with window_cols[0]:
-            initial_paths = ["initial_opt.filing_window_days_before_program_end",
-                             "initial_opt.filing_window_days_after_program_end"]
-            st.markdown("**Initial OPT**", help=source_text(initial_paths))
-            st.write(safe_markdown(windows["initial_opt"]["summary"]))
-            if windows["initial_opt"].get("filing_note"):
-                st.write(safe_markdown(windows["initial_opt"]["filing_note"]))
-            plan = status.get("filing_plan")
-            if plan:
-                st.write(safe_markdown(plan["message"]))
-                for option in (plan["earliest"], plan["latest"]):
-                    if option and option["estimate"]["available"]:
-                        st.write(f"- If filed {option['filing_date']}: normal processing ESTIMATE around "
-                                 f"{option['estimate']['estimated_approval_date']}")
-                for note in plan["notes"]:
-                    st.caption(safe_markdown(note))
-            st.caption(f"{verification_badge([rule_status(p) for p in initial_paths])} "
-                       f"source: {', '.join(initial_paths)}")
-        with window_cols[1]:
-            stem_paths = ["stem_extension.filing_window_days_before_opt_expiry",
-                          "stem_extension.filing_deadline_rule"]
-            st.markdown("**STEM extension**", help=source_text(stem_paths))
-            st.write(safe_markdown(windows["stem_extension"]["summary"]))
-            st.caption(f"{verification_badge([rule_status(p) for p in stem_paths])} source: {', '.join(stem_paths)}")
-
-        # --- Risks ---
-        st.subheader("Risks")
-        risks = status["risks"]
-        serious = [risk for risk in risks if risk["level"] in ("VIOLATION", "URGENT", "WARNING")]
-        if not serious:
-            # Next upcoming deadline: the earliest of these dates on or after the check date.
-            deadlines = []
-            if not windows["initial_opt"].get("filed_on") and windows["initial_opt"].get("closes_on"):
-                deadlines.append((windows["initial_opt"]["closes_on"], "initial OPT filing window closes"))
-            if windows["stem_extension"].get("closes_on"):
-                deadlines.append((windows["stem_extension"]["closes_on"], "STEM extension filing deadline"))
-            if opt["expiry_date"]:
-                deadlines.append((opt["expiry_date"], "OPT end date"))
-            if unemployment["limit_reached_on_if_still_unemployed"]:
-                deadlines.append((unemployment["limit_reached_on_if_still_unemployed"], "unemployment limit reached"))
-            upcoming = [d for d in deadlines if d[0] >= check_date]
-            next_text = ""
-            if upcoming:
-                next_date = min(d[0] for d in upcoming)
-                labels = " and ".join(label for deadline_date, label in upcoming if deadline_date == next_date)
-                next_text = f" Next deadline: {next_date} ({labels})."
-            st.success(f"On track: no violations, urgent items, or warnings on {check_date}.{next_text}", icon="✅")
-        if any(risk["level"] in ("VIOLATION", "URGENT") for risk in risks):
-            st.caption("VIOLATION and URGENT items are shown above this panel so they are never hidden.")
-        for risk in risks:
-            if risk["level"] in ("WARNING", "INFO"):
-                show_risk(risk)
-        st.caption("Warning levels use warning_thresholds in rules.json (product decisions, not government rules).")
-
-        if status["unverified_rules_used"]:
-            # A popover, because Streamlit doesn't allow an expander inside an expander.
-            with st.popover(f"Rules used here that are not yet verified ({len(status['unverified_rules_used'])})"):
-                for rule in status["unverified_rules_used"]:
-                    st.markdown(f":orange-badge[needs verification] {safe_markdown(rule)}")
+        show_risk(risk)
+    source_caption("Warning levels use warning_thresholds in rules.json (product decisions, not government rules).")
 
 # ---------------------------------------------------------------------------
 # Section 3: Your options, side by side
@@ -670,6 +655,112 @@ if not_shown:
             st.markdown(f"**{safe_markdown(result['title'])}**: needs {safe_markdown(reason)}")
             if result["scenario"] in runs_under_some_answer:
                 st.caption("Runs under one of your \"not sure\" answers: see the section above.")
+
+# ---------------------------------------------------------------------------
+# Your dates and details (collapsed): the rest of the engine's status
+# ---------------------------------------------------------------------------
+
+with st.expander("Your dates and details", expanded=False):
+    if status["unhandled_case"]:
+        st.write("See the message at the top of section 2.")
+    else:
+        opt = status["opt"]
+        unemployment = status["unemployment"]
+        unemployment_limit_path = ("stem_extension.total_unemployment_days_limit"
+                                   if profile["opt_type"] == "stem_extension"
+                                   else "initial_opt.unemployment_days_limit")
+
+        # --- OPT dates ---
+        st.subheader("OPT dates")
+        st.caption(f"Phase on {check_date}: **{opt['phase']}**")
+        if opt["start_date"] is not None:
+            if opt["expiry_is_expected"]:
+                end_row = ("Expected OPT end", opt["expiry_date"], ["initial_opt.duration_months"],
+                           f"requested start date in {profile_source}")
+            else:
+                end_row = ("OPT end (card date)", opt["expiry_date"], [],
+                           f"{profile_source} → opt_approved_end_date")
+            detail_table([
+                ("OPT start", opt["start_date"], [],
+                 f"{profile_source} → " + ("opt_requested_start_date" if opt["expiry_is_expected"]
+                                           else "opt_approved_start_date")),
+                end_row,
+                ("Grace period ends", opt["grace_period_end_date"], ["initial_opt.grace_period_days_after_opt_ends"], None),
+            ])
+        for note in opt["notes"]:
+            st.caption(safe_markdown(note))
+
+        estimate = status["normal_processing_estimate"]
+        if estimate["applies"]:
+            looked_up = processing_times.get("looked_up_date") if processing_times else None
+            center_status = estimate.get("verification_status") or "not entered"
+            badge = verification_badge([center_status]) if estimate["available"] else ":orange-badge[not entered]"
+            st.info(safe_markdown(estimate["message"]), icon="📅")
+            source_caption(f"{badge} source: processing_times.json (looked up {looked_up or 'not recorded'}, "
+                           f"by {processing_times.get('looked_up_by') if processing_times else 'n/a'})")
+
+        # --- Unemployment ---
+        st.subheader("Unemployment days (calendar days)")
+        if unemployment["limit_reached_on_if_still_unemployed"]:
+            last_row = ("Limit reached on (if still unemployed)", unemployment["limit_reached_on_if_still_unemployed"],
+                        [unemployment_limit_path], None)
+        else:
+            last_row = ("Clock running", "no", [], None)
+        detail_table([
+            ("Limit", unemployment["unemployment_days_limit"], [unemployment_limit_path], None),
+            ("Used", unemployment["unemployment_days_used"], [],
+             f"{profile_source} → unemployment_days_used (as of {unemployment['unemployment_days_as_of']})"),
+            ("Remaining", unemployment["unemployment_days_remaining"], [unemployment_limit_path],
+             f"minus days used ({profile_source})"),
+            last_row,
+        ])
+        if not unemployment["limit_reached_on_if_still_unemployed"]:
+            st.caption("The clock runs only while unemployed during an active OPT period.")
+        for note in unemployment["notes"]:
+            st.caption(safe_markdown(note))
+
+        # --- STEM extension ---
+        st.subheader("STEM extension eligibility")
+        stem = status["stem_extension"]
+        st.markdown(f"**{safe_markdown(eligibility_text(stem['eligible']))}**",
+                    help=source_text(["stem_extension.employer_must_be_everify"]))
+        for reason in stem["reasons"]:
+            st.write(f"- {safe_markdown(reason)}")
+        source_caption(source_line(["stem_extension.employer_must_be_everify"]))
+
+        # --- Filing windows ---
+        st.subheader("Filing windows")
+        windows = status["filing_windows"]
+        window_cols = st.columns(2)
+        with window_cols[0]:
+            initial_paths = ["initial_opt.filing_window_days_before_program_end",
+                             "initial_opt.filing_window_days_after_program_end"]
+            st.markdown("**Initial OPT**", help=source_text(initial_paths))
+            st.write(safe_markdown(windows["initial_opt"]["summary"]))
+            if windows["initial_opt"].get("filing_note"):
+                st.write(safe_markdown(windows["initial_opt"]["filing_note"]))
+            plan = status.get("filing_plan")
+            if plan:
+                st.write(safe_markdown(plan["message"]))
+                for option in (plan["earliest"], plan["latest"]):
+                    if option and option["estimate"]["available"]:
+                        st.write(f"- If filed {option['filing_date']}: normal processing ESTIMATE around "
+                                 f"{option['estimate']['estimated_approval_date']}")
+                for note in plan["notes"]:
+                    st.caption(safe_markdown(note))
+            source_caption(source_line(initial_paths))
+        with window_cols[1]:
+            stem_paths = ["stem_extension.filing_window_days_before_opt_expiry",
+                          "stem_extension.filing_deadline_rule"]
+            st.markdown("**STEM extension**", help=source_text(stem_paths))
+            st.write(safe_markdown(windows["stem_extension"]["summary"]))
+            source_caption(source_line(stem_paths))
+
+        if show_sources and status["unverified_rules_used"]:
+            # A popover, because Streamlit doesn't allow an expander inside an expander.
+            with st.popover(f"Rules used here that are not yet verified ({len(status['unverified_rules_used'])})"):
+                for rule in status["unverified_rules_used"]:
+                    st.markdown(f":orange-badge[needs verification] {safe_markdown(rule)}")
 
 # ---------------------------------------------------------------------------
 # Bottom of page

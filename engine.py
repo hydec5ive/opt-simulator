@@ -681,9 +681,10 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     """List rule violations and risks, most serious first."""
     risks = []
 
-    def add(level, message):
-        """Add one risk with a level: VIOLATION, URGENT, WARNING, or INFO."""
-        risks.append({"level": level, "message": message})
+    def add(level, message, kind="other", **facts):
+        """Add one risk: a level (VIOLATION, URGENT, WARNING, INFO), its message, a kind tag, and its figures."""
+        # kind and facts carry the same figures the message states, for the page's headline.
+        risks.append({"level": level, "message": message, "kind": kind, "facts": facts})
 
     # --- Unemployment limit (CALENDAR days) ---
     # [rules.json: warning_thresholds.unemployment_days_remaining_urgent]
@@ -694,18 +695,22 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
 
     if unemployment["unemployment_days_used"] > unemployment["unemployment_days_limit"]:
         add("VIOLATION", f"Unemployment days used ({unemployment['unemployment_days_used']}) exceed "
-                         f"the limit ({unemployment['unemployment_days_limit']}).")
+                         f"the limit ({unemployment['unemployment_days_limit']}).",
+            kind="unemployment_over_limit", used=unemployment["unemployment_days_used"], limit=unemployment["unemployment_days_limit"])
     elif unemployment["clock_running"] and remaining <= urgent_threshold:
         add("URGENT", f"Only {remaining} unemployment days left. Limit reached on "
-                      f"{unemployment['limit_reached_on_if_still_unemployed']} without qualifying employment.")
+                      f"{unemployment['limit_reached_on_if_still_unemployed']} without qualifying employment.",
+            kind="unemployment_low", remaining=remaining, limit_date=unemployment["limit_reached_on_if_still_unemployed"])
     elif unemployment["clock_running"] and remaining <= warn_threshold:
         add("WARNING", f"{remaining} unemployment days left. Limit reached on "
-                       f"{unemployment['limit_reached_on_if_still_unemployed']} without qualifying employment.")
+                       f"{unemployment['limit_reached_on_if_still_unemployed']} without qualifying employment.",
+            kind="unemployment_low", remaining=remaining, limit_date=unemployment["limit_reached_on_if_still_unemployed"])
 
     if not unemployment["count_is_reliable"]:
         # [rules.json: initial_opt.unemployment_count_as_of_date_required]
         add("WARNING", "Profile is missing unemployment_days_as_of, which rules.json requires. "
-                       "Unemployment numbers can't be projected and may be out of date.")
+                       "Unemployment numbers can't be projected and may be out of date.",
+            kind="unemployment_count_unreliable")
 
     # --- Starting work before the card's start date ---
     # [rules.json: employment_rules.may_work_before_ead_approved]
@@ -722,7 +727,8 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
                       f"OPT start date {opt_dates['start_date']}. Work can't begin before the EAD is "
                       f"approved AND its start date is reached. PREMIUM PROCESSING CANNOT HELP: it "
                       f"only speeds up the decision, and work still can't start before the card's "
-                      f"start date. Options are a later job start date or talking to your DSO.")
+                      f"start date. Options are a later job start date or talking to your DSO.",
+            kind="offer_before_card_start", offer_start_date=offer_start_date, gap=gap, opt_start=opt_dates["start_date"])
 
     # --- Pending application vs. offer start: the premium processing question ---
     if profile["application_status"] == "pending" and offer_start_date and not offer_blocked_by_card_start:
@@ -741,20 +747,24 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
             gap = calendar_days_between(opt_dates["start_date"], job_start)
             prefix = f"If {employer} is accepted: starts" if is_competing_offer else f"{employer} starts"
             add("INFO", f"{prefix} {job_start}, {gap} calendar days after OPT starts "
-                        f"({opt_dates['start_date']}). Those days would count as unemployment.")
+                        f"({opt_dates['start_date']}). Those days would count as unemployment.",
+            kind="job_start_gap")
 
     # --- Filing window problems ---
     initial_window = filing_windows["initial_opt"]
     if initial_window.get("filed_inside_window") is False:
         add("VIOLATION", f"Initial OPT application was filed outside the filing window in rules.json. "
-                         f"{initial_window['filing_note']} Confirm the application status with your DSO.")
+                         f"{initial_window['filing_note']} Confirm the application status with your DSO.",
+            kind="filed_outside_window", filing_note=initial_window["filing_note"])
     # [rules.json: warning_thresholds.filing_window_closing_warn_days]
     closing_warn_days = rule_book.get("warning_thresholds.filing_window_closing_warn_days")
     if (not initial_window.get("filed_on") and initial_window["state"] == "open"
             and initial_window["calendar_days_left"] <= closing_warn_days):
-        add("URGENT", f"Initial OPT filing window closes in {initial_window['calendar_days_left']} calendar days.")
+        add("URGENT", f"Initial OPT filing window closes in {initial_window['calendar_days_left']} calendar days.",
+            kind="filing_window_closing", days_left=initial_window["calendar_days_left"], closes_on=initial_window["closes_on"])
     if not initial_window.get("filed_on") and initial_window["state"] == "closed":
-        add("VIOLATION", "Initial OPT filing window has closed and no filing date is recorded.")
+        add("VIOLATION", "Initial OPT filing window has closed and no filing date is recorded.",
+            kind="filing_window_closed", closes_on=initial_window["closes_on"])
 
     # --- STEM extension filing window closing ---
     # [rules.json: warning_thresholds.stem_filing_window_warn_days]  (CALENDAR days)
@@ -763,7 +773,8 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     if (stem_window["state"] == "open" and stem_window.get("closes_on")
             and stem_window["calendar_days_left"] <= stem_warn_days):
         add("URGENT", f"STEM extension filing window closes {stem_window['closes_on']} "
-                      f"({stem_window['calendar_days_left']} calendar days left).")
+                      f"({stem_window['calendar_days_left']} calendar days left).",
+            kind="stem_window_closing", closes_on=stem_window["closes_on"], days_left=stem_window["calendar_days_left"])
 
     # --- OPT expiry approaching ---
     # [rules.json: warning_thresholds.opt_expiry_warn_days]
@@ -772,17 +783,20 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     if days_to_expiry is None:
         pass  # no OPT end date yet (no requested start date entered)
     elif 0 <= days_to_expiry <= expiry_warn_days:
-        add("WARNING", f"OPT expires in {days_to_expiry} calendar days ({opt_dates['expiry_date']}).")
+        add("WARNING", f"OPT expires in {days_to_expiry} calendar days ({opt_dates['expiry_date']}).",
+            kind="opt_expiring", days=days_to_expiry, expiry_date=opt_dates["expiry_date"])
     elif days_to_expiry < 0:
         add("WARNING", f"OPT expired on {opt_dates['expiry_date']}. Grace period ends "
-                       f"{opt_dates['grace_period_end_date']}.")
+                       f"{opt_dates['grace_period_end_date']}.",
+            kind="opt_expired", expiry_date=opt_dates["expiry_date"], grace_end=opt_dates["grace_period_end_date"])
 
     # --- DSO recommendation deadline can't be checked ---
     # [rules.json: initial_opt.days_after_dso_recommendation_to_file]
     dso_days = rule_book.get("initial_opt.days_after_dso_recommendation_to_file")
     if not profile.get("dso_recommendation_date"):
         add("INFO", f"Not checked: the I-765 must be filed within {dso_days} calendar days of the DSO "
-                    f"recommendation, but the profile has no dso_recommendation_date.")
+                    f"recommendation, but the profile has no dso_recommendation_date.",
+            kind="dso_not_checked")
 
     level_order = {"VIOLATION": 0, "URGENT": 1, "WARNING": 2, "INFO": 3}
     return sorted(risks, key=lambda risk: level_order[risk["level"]])
@@ -819,8 +833,13 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
     else:
         message += f" Normal processing: {processing_estimate['message']}"
 
+    # Figures for the page's headline (the same ones the message states).
+    facts = {"offer_start_date": offer_start_date, "calendar_days_to_offer": calendar_days_to_offer,
+             "estimated_date": estimated_date if processing_estimate["available"] else None,
+             "estimate_days_after_offer": (calendar_days_between(offer_start_date, estimated_date)
+                                           if processing_estimate["available"] else None)}
     if profile.get("premium_processing_paid"):
-        add("WARNING", message + " Premium processing has already been paid.")
+        add("WARNING", message + " Premium processing has already been paid.", "pending_offer", **facts)
         return
 
     if profile["opt_type"] == "stem_extension":
@@ -833,7 +852,7 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
     can_upgrade_pending = rule_book.get("premium_processing.can_upgrade_pending_case")
 
     if not (premium_available and can_upgrade_pending):
-        add("WARNING", message + " Premium processing isn't available for this case under rules.json.")
+        add("WARNING", message + " Premium processing isn't available for this case under rules.json.", "pending_offer", **facts)
         return
 
     # [rules.json: premium_processing.guarantee_business_days]  (BUSINESS days)
@@ -868,7 +887,7 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
         if estimated_date > offer_start_date:
             level = "URGENT"
         message += f" {processing_estimate['caveat']}"
-    add(level, f"{message} {premium_disclaimer}")
+    add(level, f"{message} {premium_disclaimer}", "pending_offer", premium_action_by=premium_action_by, **facts)
 
 
 # ---------------------------------------------------------------------------
