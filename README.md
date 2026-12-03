@@ -127,5 +127,7 @@ today's date; the live rule check compares against it.
 If a number is wrong, fix it and tell the team. The app recalculates
 automatically, since nothing is hard-coded.
 
-**Current status:** only the processing time is verified. Everything else
-needs checking before the demo.
+**Current status (2026-12-03):** 6 of 29 rules are verified: the 90- and
+150-day unemployment limits, the 60-day grace period, the I-765 and I-907
+fees, and the 30-business-day premium processing guarantee. The
+processing time is verified too. Everything else still needs checking.

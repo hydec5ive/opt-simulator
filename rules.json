@@ -1,7 +1,7 @@
 {
   "_comment": "SINGLE SOURCE OF TRUTH for every OPT rule, fee, and deadline. No rule, fee, or duration may be hard-coded anywhere else in the application. Every entry must carry a source_url and a verified_date before the demo.",
   "_schema_version": "0.1",
-  "_last_reviewed": "NOT YET REVIEWED",
+  "_last_reviewed": "2026-12-03",
   "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED; the live rule check at the top of the page shows how many that is. The live check compares new government publications against this date.",
   "_reviewer": "NOT YET ASSIGNED",
 
@@ -21,9 +21,9 @@
     },
     "unemployment_days_limit": {
       "value": 90,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": "https://studyinthestates.dhs.gov/students/training-opportunities-in-the-united-states/f-1-opt-unemployment",
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/unemployment-counter",
+      "verified_date": "2026-12-03",
       "note": "Aggregate unemployment days allowed during post-completion OPT"
     },
     "filing_window_days_before_program_end": {
@@ -49,10 +49,10 @@
     },
     "grace_period_days_after_opt_ends": {
       "value": 60,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
-      "note": "Days to depart, change status, or transfer after OPT ends"
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/es/node/92821",
+      "verified_date": "2026-12-03",
+      "note": "Days to depart, change status, or transfer after OPT ends. USCIS Policy Manual, Vol. 2, Part F, Ch. 5. A DHS rule to cut this to 30 days was blocked by a federal court in September 2026."
     },
     "unemployment_count_as_of_date_required": {
       "value": true,
@@ -73,9 +73,9 @@
     },
     "total_unemployment_days_limit": {
       "value": 150,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/unemployment-counter",
+      "verified_date": "2026-12-03",
       "note": "CUMULATIVE across initial OPT plus the extension, not an additional 150"
     },
     "employer_must_be_everify": {
@@ -119,9 +119,9 @@
     "i765_filing_online": {
       "value": 470,
       "currency": "USD",
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": "https://www.uscis.gov/g-1055",
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/sites/default/files/document/forms/g-1055.pdf?fs=e",
+      "verified_date": "2026-12-03",
       "note": "Confirm against the current G-1055 fee schedule edition"
     },
     "i765_filing_paper": {
@@ -143,9 +143,9 @@
     "premium_processing_i907": {
       "value": 1780,
       "currency": "USD",
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": "https://www.uscis.gov/forms/all-forms/how-do-i-request-premium-processing",
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://www.federalregister.gov/documents/2026/01/12/2026-00321/adjustment-to-premium-processing-fees",
+      "verified_date": "2026-12-03",
       "effective_date": "2026-03-01",
       "note": "Paid IN ADDITION to the I-765 filing fee. Check for a newer G-1055 edition before the demo."
     },
@@ -162,10 +162,10 @@
   "premium_processing": {
     "guarantee_business_days": {
       "value": 30,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": "https://www.uscis.gov/forms/all-forms/how-do-i-request-premium-processing",
-      "verified_date": null,
-      "note": "BUSINESS days, not calendar days. The engine must not confuse the two."
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/forms/how-do-i-request-premium-processing",
+      "verified_date": "2026-12-03",
+      "note": "BUSINESS days, not calendar days. The engine must not confuse the two. Business days since April 1, 2024; it was 30 calendar days when premium processing for OPT launched in 2023."
     },
     "available_for_initial_opt": {
       "value": true,
