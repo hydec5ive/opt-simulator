@@ -3,18 +3,21 @@ Checks for the timeline bars (timeline_bar.py). Run it with:  python test_timeli
 
   A. Every event the comparator returns has a kind (the bars find dates by kind, never by label).
   B. Arjun: one shared range; the shaded stretch is red where the comparator found a
-     violation, hatched amber where work only starts after the offer, none otherwise.
+     violation (the later start, and waiting, where a lost offer passes the limit before
+     approval), hatched amber where work only starts after the offer start.
   C. Sofia: the stretch after the limit is red and runs to the bar's end; the bars
      within the limit have none.
   D. Daniel: months differ, so the end of authorized work is drawn and the range
      covers it; no stretch, since no outcome overshoots.
   E. Each bar is one SVG with an aria-label that names its range.
+  F. A job start moved under 5 days is one marker ("job (+2 days)"); a longer move keeps both.
+     When OPT ends past the scale, the bar shows an arrow and the real end date.
 None of the checks modifies any file.
 """
 
 from comparator import compare_scenarios
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
-from timeline_bar import bar_range, bar_svg, stretch
+from timeline_bar import bar_range, bar_svg, marker_dates, stretch
 
 CHECK_DATE = load_demo_check_date()
 RULES, TIMES = load_rules(), load_processing_times()
@@ -55,7 +58,7 @@ def check_arjun():
     profile, limit_date, results = run("early_start_date")
     shades = {result["scenario"]: describe(result, profile, limit_date) for result in results}
     lines = [f"Range: {bar_range(results, profile, limit_date, False)}"] + [f"{k}: {v}" for k, v in shades.items()]
-    passed = (shades["negotiate_later_start"][0] == "red" and shades["wait_and_risk_offer"][0] == "amber"
+    passed = (shades["negotiate_later_start"][0] == "red" and shades["wait_and_risk_offer"][0] == "red"
               and shades["pay_premium_processing"][0] == "amber" and shades["premium_plus_short_delay"][0] == "amber")
     report("B: Arjun's stretches", lines, passed)
 
@@ -90,10 +93,25 @@ def check_svg():
     report("E: one labeled SVG per bar", lines, passed)
 
 
+def check_merge_and_end():
+    profile, limit_date, results = run("early_start_date")
+    by_name = {result["scenario"]: result for result in results}
+    short = [marker[2] for marker in marker_dates(by_name["premium_plus_short_delay"], profile, False)]
+    long_move = [marker[2] for marker in marker_dates(by_name["negotiate_later_start"], profile, False)]
+    dates = bar_range(results, profile, limit_date, False)
+    premium_svg = bar_svg(by_name["pay_premium_processing"], profile, dates, limit_date, False, 0)
+    lines = [f"Short move markers: {short}", f"Long move markers: {long_move}",
+             f"Premium bar names the OPT end past the scale: {'Expected OPT end 2028-01-04 ›' in premium_svg}"]
+    passed = ("original" not in short and "job (+2 days)" in short and "original" in long_move
+              and "job" in long_move and "Expected OPT end 2028-01-04 ›" in premium_svg)
+    report("F: merged marker; OPT end past the scale", lines, passed)
+
+
 if __name__ == "__main__":
     check_kinds()
     check_arjun()
     check_sofia()
     check_daniel()
     check_svg()
+    check_merge_and_end()
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

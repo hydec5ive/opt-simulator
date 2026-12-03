@@ -26,18 +26,20 @@ INK = "#1B2433"
 DOCKET = "#34418F"
 SLATE = "#5B6577"
 RULE = "#D3D8E0"
-AUTHORIZED = "#C5CBE6"     # authorized work period, shown only when the months differ
+AUTHORIZED = "#C5CBE6"     # authorized time: from when work can start to the end of authorized work
 OVERSHOOT = "#B7791F"      # warning amber, hatched: work starts after the offer start
 VIOLATION = "#A3161A"      # violation red, solid: the comparator marked a violation here
 
-WIDTH, HEIGHT = 250, 80
+WIDTH, HEIGHT = 250, 94
 LEFT, RIGHT = 10, WIDTH - 10
 TRACK_Y = 26
 MIN_RANGE_DAYS = 14
+MERGE_MOVE_DAYS = 5        # a job start moved fewer days than this is drawn as one marker...
+MERGE_PIXELS = 14          # ...and so is one whose two triangles would overlap on this bar's scale
 
 LEGEND = ("◆ today · ▼ job start · ▽ original start (moved) · ● approval date (guarantee or ESTIMATE) · "
-          "■ filing date · ▮ end of authorized work · hatched amber: work starts after the offer start · "
-          "solid red: a rule is broken")
+          "■ filing date · pale blue: authorized time, ending at ▮ or, past the scale, at › · "
+          "hatched amber: work starts after the offer start · solid red: a rule is broken")
 
 
 def parse(value):
@@ -60,10 +62,30 @@ def offer_start(result, profile):
     return parse(figures.get("compared_job_start") or profile.get("offer_start_date"))
 
 
-def authorization_end(result):
-    """Last authorized day on this path: the STEM extension end if this path has one, else the OPT end."""
+def authorization_end_event(result):
+    """The event for the last authorized day on this path: the STEM extension end if any, else the OPT end."""
     ends = events_of(result, "stem_end") or events_of(result, "opt_end")
-    return ends[0]["date"] if ends else None
+    return ends[0] if ends else None
+
+
+def authorization_end(result):
+    """Last authorized day on this path, or None."""
+    event = authorization_end_event(result)
+    return event["date"] if event else None
+
+
+def authorized_from(result):
+    """When authorized time begins on this bar: when work can start, else approval, else the OPT start."""
+    work_start = parse(result["key_figures"].get("work_start_date"))
+    if work_start:
+        return work_start
+    starts = [event["date"] for event in events_of(result, "approval")] or \
+             [event["date"] for event in events_of(result, "opt_start")]
+    return max(starts) if starts else None
+
+
+def plural_days(count):
+    return f"{count} day" if count == 1 else f"{count} days"
 
 
 def has_violation(result):
@@ -108,16 +130,32 @@ def stretch(result, profile, limit_date):
     return start, first["date"], True, f"{first['label']} on {first['date']}"
 
 
-def marker_dates(result, profile, show_authorization):
-    """(date, shape, label) for every marker on this scenario's bar."""
+def marker_dates(result, profile, show_authorization, merge_days=MERGE_MOVE_DAYS):
+    """(date, shape, label, tooltip) for every marker on this scenario's bar.
+
+    A moved job start closer than merge_days to its original date is one marker.
+    """
     figures = result["key_figures"]
     markers = [(event["date"], "today", "today", event["label"]) for event in events_of(result, "today")]
     if result["scenario"] in ("file_now", "file_at_window_close"):
         markers += [(event["date"], "filed", "filed", event["label"])
                     for event in events_of(result, "filed") if event["date"] == figures.get("filing_date")]
-    markers += [(event["date"], "original", "original", event["label"])
-                for event in events_of(result, "original_job_start")]
-    markers += [(event["date"], "job", "job", event["label"]) for event in events_of(result, "job_start")]
+    # A job start moved only a few days would sit on top of its original date: draw one marker for both.
+    jobs = events_of(result, "job_start")
+    moved_by = {}
+    for original in events_of(result, "original_job_start"):
+        near = [job for job in jobs if 0 <= (job["date"] - original["date"]).days < merge_days]
+        if near:
+            moved_by[id(near[0])] = (original, (near[0]["date"] - original["date"]).days)
+        else:
+            markers.append((original["date"], "original", "original", original["label"]))
+    for job in jobs:
+        if id(job) in moved_by:
+            original, days = moved_by[id(job)]
+            markers.append((job["date"], "job", f"job (+{plural_days(days)})",
+                            f"{job['label']}, {plural_days(days)} after the original {original['date']}"))
+        else:
+            markers.append((job["date"], "job", "job", job["label"]))
     markers += [(event["date"], "approval", "approval", event["label"]) for event in events_of(result, "approval")]
     if show_authorization:
         end = authorization_end(result)
@@ -187,14 +225,24 @@ def bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid):
     parts = [f'<rect x="{LEFT}" y="{TRACK_Y - 3}" width="{RIGHT - LEFT}" height="6" rx="1" fill="{RULE}"/>']
     spoken = []
 
-    if show_authorization:
-        opt_start = next((event["date"] for event in events_of(result, "opt_start")), None)
-        auth_end = authorization_end(result)
-        if opt_start and auth_end:
-            x1, x2 = x_of(opt_start), x_of(auth_end)
-            parts.append(f'<rect x="{x1}" y="{TRACK_Y - 3}" width="{max(x2 - x1, 1)}" height="6" '
-                         f'fill="{AUTHORIZED}"><title>Authorized work period on this path: {opt_start} '
-                         f'to {auth_end}</title></rect>')
+    # Authorized time, so the track after work can start reads as time remaining, not as nothing.
+    end_event = authorization_end_event(result)
+    begins = authorized_from(result)
+    extra_markers = []
+    if end_event and begins and begins < end and end_event["date"] > start:
+        x1, x2 = x_of(max(begins, start)), x_of(min(end_event["date"], end))
+        parts.append(f'<rect x="{x1}" y="{TRACK_Y - 3}" width="{max(x2 - x1, 1)}" height="6" '
+                     f'fill="{AUTHORIZED}"><title>Authorized time on this path: {begins} to '
+                     f'{end_event["date"]}</title></rect>')
+        if end_event["date"] > end:
+            # Past the scale: an arrow at the right end, and the real end date on its own line.
+            parts.append(f'<path d="M{RIGHT - 1} {TRACK_Y - 6} L{RIGHT + 7} {TRACK_Y} L{RIGHT - 1} {TRACK_Y + 6} Z" '
+                         f'fill="{DOCKET}"><title>{escape(end_event["label"])}: {end_event["date"]}</title></path>')
+            parts.append(f'<text x="{RIGHT + 7}" y="{TRACK_Y + 48}" font-size="10.5" fill="{DOCKET}" '
+                         f'text-anchor="end">{escape(end_event["label"])} {end_event["date"]} ›</text>')
+            spoken.append(f"{end_event['label']}: {end_event['date']}, past the end of this scale")
+        elif not show_authorization:
+            extra_markers.append((end_event["date"], "end", "end", end_event["label"]))
 
     shaded = stretch(result, profile, limit_date)  # end None = runs to the bar's end
     if shaded:
@@ -208,18 +256,25 @@ def bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid):
                          f'text-anchor="end">over limit</text>')
         spoken.append(tooltip)
 
-    markers = sorted(marker_dates(result, profile, show_authorization), key=lambda marker: marker[0])
-    label_rows = [[], []]  # x positions already used by labels in each row
+    # Merge a moved start into one marker when the two triangles would overlap at this scale.
+    merge_days = max(MERGE_MOVE_DAYS, int(MERGE_PIXELS * total / (RIGHT - LEFT)) + 1)
+    markers = sorted(marker_dates(result, profile, show_authorization, merge_days) + extra_markers,
+                     key=lambda marker: marker[0])
+    label_rows = [[], []]  # (left, right) spans already used by labels in each row
     for day, shape, label, title in markers:
         x = x_of(day)
         parts.append(f'<g>{shape_svg(shape, x, TRACK_Y)}<title>{escape(title)}: {day}</title></g>')
         spoken.append(f"{title}: {day}")
-        # Labels under the track; a label too close to an earlier one drops to a second line.
-        row = 0 if all(abs(x - used) > 48 for used in label_rows[0]) else 1
-        if row == 1 and any(abs(x - used) <= 48 for used in label_rows[1]):
-            continue  # both lines taken here; the tooltip and the details still name it
-        label_rows[row].append(x)
+        # Labels under the track; a label that would overlap an earlier one drops to a second line.
         anchor = "start" if x < LEFT + 20 else "end" if x > RIGHT - 20 else "middle"
+        width = len(label) * 6.2 + 6  # rough width at this font size, with a gap
+        left = x if anchor == "start" else x - width if anchor == "end" else x - width / 2
+        span = (left, left + width)
+        free = [row for row in (0, 1) if all(span[1] <= used[0] or span[0] >= used[1] for used in label_rows[row])]
+        if not free:
+            continue  # both lines taken here; the tooltip and the details still name it
+        row = free[0]
+        label_rows[row].append(span)
         parts.append(f'<text x="{x}" y="{TRACK_Y + 20 + row * 12}" font-size="11.5" fill="{INK}" '
                      f'text-anchor="{anchor}">{label}</text>')
 

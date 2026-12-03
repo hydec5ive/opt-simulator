@@ -104,6 +104,7 @@ def new_result(scenario_name):
             "unemployment_days_limit": None,
             "work_start_date": None,           # the date compared with the offer start (named above)
             "job_start_date": None,            # the job start used in this scenario
+            "unemployment_limit_exceeded_on": None,  # with no job at all: first day over the limit
         },
     }
 
@@ -189,30 +190,61 @@ def unemployment_gap(status, job_start_date):
     return gap_days, unemployment["unemployment_days_used"] + gap_days, unemployment["unemployment_days_limit"]
 
 
-def record_unemployment_gap(result, status, job_start_date):
-    """Copy the unemployment count at job start into key_figures (same count as unemployment_gap_event)."""
-    gap = unemployment_gap(status, job_start_date)
+def work_can_start(job_start_date, authorized_on=None):
+    """The first day work can begin: the job start, or the approval/guarantee date if that is later.
+
+    [rules.json: employment_rules.may_work_before_ead_approved] is false, so the days
+    between a job start and a later approval are unemployment days, not work days.
+    """
+    return max(job_start_date, authorized_on) if authorized_on else job_start_date
+
+
+def record_unemployment_gap(result, status, job_start_date, authorized_on=None):
+    """Copy the unemployment count at the day work can start into key_figures (same count as the event)."""
+    gap = unemployment_gap(status, work_can_start(job_start_date, authorized_on))
     if gap:
         result["key_figures"]["unemployment_days_used"] = gap[1]
         result["key_figures"]["unemployment_days_limit"] = gap[2]
 
 
-def unemployment_gap_event(status, job_start_date, extra_detail=""):
-    """Event for the CALENDAR days between OPT start and job start, which count as unemployment."""
-    gap = unemployment_gap(status, job_start_date)
+def unemployment_gap_event(status, job_start_date, extra_detail="", authorized_on=None, authorized_label=""):
+    """Event for the CALENDAR days from OPT start to the day work can start, which count as unemployment.
+
+    That day is the job start, or the approval/guarantee date (authorized_on) when it comes later.
+    """
+    count_to = work_can_start(job_start_date, authorized_on)
+    gap = unemployment_gap(status, count_to)
     if gap is None:
         return None
     opt_start = status["opt"]["start_date"]
     gap_days, days_used_by_job_start, limit = gap
-    detail = (f"{gap_days} calendar days from OPT start ({opt_start}) to job start count as "
-              f"unemployment: {days_used_by_job_start} of {limit} days used.")
+    waits_for_approval = count_to > job_start_date
+    if waits_for_approval:
+        detail = (f"{gap_days} calendar days from OPT start ({opt_start}) to {count_to} count as unemployment: "
+                  f"{days_used_by_job_start} of {limit} days used. The job start is {job_start_date}, but work "
+                  f"can't begin before the {authorized_label} ({count_to}).")
+    else:
+        detail = (f"{gap_days} calendar days from OPT start ({opt_start}) to job start count as "
+                  f"unemployment: {days_used_by_job_start} of {limit} days used.")
     if days_used_by_job_start > limit:
         detail = ("OVER THE UNEMPLOYMENT LIMIT. " + detail +
                   f" That is {days_used_by_job_start - limit} days more than the limit. " + extra_detail)
-        return make_event(job_start_date, "UNEMPLOYMENT LIMIT EXCEEDED before job start", VIOLATION,
-                          detail.strip(), kind="unemployment_limit_exceeded")
-    return make_event(job_start_date, "Unemployment days counted at job start", OK, detail,
-                      kind="unemployment_count")
+        label = ("UNEMPLOYMENT LIMIT EXCEEDED before work can start" if waits_for_approval
+                 else "UNEMPLOYMENT LIMIT EXCEEDED before job start")
+        return make_event(count_to, label, VIOLATION, detail.strip(), kind="unemployment_limit_exceeded")
+    label = "Unemployment days counted until work can start" if waits_for_approval else \
+        "Unemployment days counted at job start"
+    return make_event(count_to, label, OK, detail, kind="unemployment_count")
+
+
+def guarantee_note(deadline):
+    """The premium guarantee date is when USCIS must act, not an approval."""
+    return (f"Premium processing promises that USCIS acts within the guarantee period, and that action could be "
+            f"a request for evidence. So {deadline} is the earliest work could start, not a confirmed approval.")
+
+
+CARD_MAILING_NOTE = ("Mailing time for the card may add days before work can start. This tool doesn't count "
+                     "it; confirm with your DSO.")
 
 
 def stem_extension_events(profile, status, rule_book):
@@ -379,9 +411,11 @@ def scenario_pay_premium_processing(profile, status, rule_book):
     events, premium_cost = premium_events_and_cost(profile, status, rule_book, premium)
     result["events"] = common_opt_events(profile, status) + events
     result["events"].append(offer_start_event(offer_start, premium["deadline"], "Premium guarantee date"))
-    gap_event = unemployment_gap_event(status, offer_start)
+    gap_event = unemployment_gap_event(status, offer_start, authorized_on=premium["deadline"],
+                                       authorized_label="premium guarantee date")
     if gap_event:
         result["events"].append(gap_event)
+    result["notes"] += [guarantee_note(premium["deadline"]), CARD_MAILING_NOTE]
 
     result["costs"] = [filing_fee_already_paid(profile, rule_book), premium_cost]
     stem_possible = status["stem_extension"]["eligible"] is True
@@ -394,7 +428,7 @@ def scenario_pay_premium_processing(profile, status, rule_book):
     result["key_figures"]["days_vs_offer_start_date"] = "premium guarantee date"
     result["key_figures"]["work_start_date"] = premium["deadline"]
     result["key_figures"]["job_start_date"] = offer_start
-    record_unemployment_gap(result, status, offer_start)
+    record_unemployment_gap(result, status, offer_start, authorized_on=premium["deadline"])
     result["summary"] = (f"Premium guarantee date {premium['deadline']} is {relation} the {offer_start} "
                          f"job start.")
     return result
@@ -483,20 +517,78 @@ def scenario_wait_and_risk_offer(profile, status, rule_book):
     result["events"].append(offer_start_event(offer_start, estimate["estimated_approval_date"],
                                               "Normal processing estimate"))
 
+    # Work can't begin before approval, so even with the offer held the unemployment
+    # days run to the normal processing ESTIMATE (CALENDAR days).
+    card_start = status["opt"]["start_date"]
+    unemployment = status["unemployment"]
+    limit = unemployment["unemployment_days_limit"]
+    estimate_date = estimate["estimated_approval_date"]
+    card_caveat = (f"This uses the requested card start date ({card_start}); if the card's start date ends up "
+                   f"later, the count starts later.")
+    gap_event = unemployment_gap_event(status, offer_start, extra_detail=card_caveat, authorized_on=estimate_date,
+                                       authorized_label="normal processing ESTIMATE")
+    if gap_event:
+        result["events"].append(gap_event)
+    record_unemployment_gap(result, status, offer_start, authorized_on=estimate_date)
+
+    # The day the limit is passed with no work: last day within the limit, plus one (CALENDAR days).
+    latest_job_start = card_start + timedelta(days=limit - unemployment["unemployment_days_used"])
+    exceeded_on = latest_job_start + ONE_CALENDAR_DAY
+    # [rules.json: employment_rules.may_work_before_ead_approved]
+    may_work_before_approval = rule_book.get("employment_rules.may_work_before_ead_approved")
+    no_job_in_time = not may_work_before_approval and latest_job_start < estimate_date
+    if no_job_in_time:
+        # Applies with the offer held or lost: no job can start before approval.
+        result["events"].append(make_event(
+            latest_job_start, "Last unemployment day within limit", WARNING,
+            f"{limit} of {limit} unemployment days used, counted from the {card_start} OPT start.",
+            kind="unemployment_limit_day"))
+        result["events"].append(make_event(
+            exceeded_on, "Unemployment limit exceeded (work can't start before approval)", VIOLATION,
+            f"{limit + ONE_CALENDAR_DAY.days} of {limit} days. Work can't begin before approval, and the normal "
+            f"processing ESTIMATE ({estimate_date}) is after {latest_job_start}, so this happens whether or not "
+            f"the offer is held. " + card_caveat,
+            kind="unemployment_limit_exceeded"))
+    else:
+        result["events"].append(make_event(
+            latest_job_start, "Last unemployment day within limit (if the offer is lost)", WARNING,
+            f"{limit} of {limit} unemployment days used, counted from the {card_start} OPT start with no job.",
+            kind="unemployment_limit_day"))
+        result["events"].append(make_event(
+            exceeded_on, "Unemployment limit exceeded (if the offer is lost)", WARNING,
+            f"{limit + ONE_CALENDAR_DAY.days} of {limit} days, unless another qualifying job starts by "
+            f"{latest_job_start}. " + card_caveat,
+            kind="unemployment_limit_exceeded"))
+    result["key_figures"]["unemployment_limit_exceeded_on"] = exceeded_on
+    result["key_figures"]["unemployment_days_limit"] = limit
+
     result["costs"] = [filing_fee_already_paid(profile, rule_book)]
     stem_possible = status["stem_extension"]["eligible"] is True
     result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
     result["notes"].append("Whether the employer holds the offer past its start date is not modeled.")
+    result["notes"].append(card_caveat)
+    if estimate_date > offer_start:
+        result["notes"].append(CARD_MAILING_NOTE)
 
-    gap = calendar_days_between(offer_start, estimate["estimated_approval_date"])
+    gap = calendar_days_between(offer_start, estimate_date)
     relation = (f"{gap} calendar days after" if gap > 0 else
                 "on" if gap == 0 else f"{-gap} calendar days before")
     result["key_figures"]["days_vs_offer_start"] = gap
     result["key_figures"]["days_vs_offer_start_date"] = "normal processing ESTIMATE"
-    result["key_figures"]["work_start_date"] = estimate["estimated_approval_date"]
+    result["key_figures"]["work_start_date"] = estimate_date
     result["key_figures"]["job_start_date"] = offer_start
-    result["summary"] = (f"Normal processing ESTIMATE {estimate['estimated_approval_date']} is {relation} "
-                         f"the {offer_start} job start; no added fees.")
+    used = result["key_figures"]["unemployment_days_used"]
+    summary = f"Normal processing ESTIMATE {estimate_date} is {relation} the {offer_start} job start; no added fees."
+    if no_job_in_time:
+        summary += (f" Work can't begin before approval, so unemployment days run from the {card_start} OPT start"
+                    + (f" to {estimate_date} ({used} of {limit})" if used is not None else "")
+                    + f" and pass the {limit}-day limit on {exceeded_on}, whether or not the offer is held.")
+    else:
+        if used is not None:
+            summary += f" By then {used} of {limit} unemployment days are used."
+        summary += (f" If the offer is lost, they pass the limit on {exceeded_on} unless another qualifying job "
+                    f"starts by {latest_job_start}.")
+    result["summary"] = summary
     return result
 
 
@@ -520,9 +612,11 @@ def scenario_premium_plus_short_delay(profile, status, rule_book):
                                        kind="original_job_start"))
     result["events"].append(offer_start_event(new_start, premium["deadline"], "Premium guarantee date",
                                               moved_from=offer_start if days_later else None))
-    gap_event = unemployment_gap_event(status, new_start)
+    gap_event = unemployment_gap_event(status, new_start, authorized_on=premium["deadline"],
+                                       authorized_label="premium guarantee date")
     if gap_event:
         result["events"].append(gap_event)
+    result["notes"] += [guarantee_note(premium["deadline"]), CARD_MAILING_NOTE]
 
     result["costs"] = [filing_fee_already_paid(profile, rule_book), premium_cost]
     stem_possible = status["stem_extension"]["eligible"] is True
@@ -531,7 +625,7 @@ def scenario_premium_plus_short_delay(profile, status, rule_book):
     result["key_figures"]["days_vs_offer_start_date"] = "moved job start (premium guarantee date)"
     result["key_figures"]["work_start_date"] = new_start
     result["key_figures"]["job_start_date"] = new_start
-    record_unemployment_gap(result, status, new_start)
+    record_unemployment_gap(result, status, new_start, authorized_on=premium["deadline"])
     result["summary"] = (f"Premium processing requested {status['checked_on']}; job start moves {days_later} "
                          f"calendar days later, from {offer_start} to {new_start}, the premium guarantee date.")
     return result
@@ -892,9 +986,12 @@ def scenario_filing_date(profile, status, rule_book, which):
     job_start, job_label = planned_job_start(profile)
     if job_start:
         result["events"].append(offer_start_event(job_start, approval_estimate, "Normal processing ESTIMATE"))
-        gap_event = unemployment_gap_event(status, job_start)
+        gap_event = unemployment_gap_event(status, job_start, authorized_on=approval_estimate,
+                                           authorized_label="normal processing ESTIMATE")
         if gap_event:
             result["events"].append(gap_event)
+        if approval_estimate > job_start:
+            result["notes"].append(CARD_MAILING_NOTE)
         gap = calendar_days_between(job_start, approval_estimate)
         relation = (f"{gap} calendar days after" if gap > 0 else
                     "on" if gap == 0 else f"{-gap} calendar days before")
@@ -903,7 +1000,7 @@ def scenario_filing_date(profile, status, rule_book, which):
         result["key_figures"]["compared_job_start"] = job_start
         result["key_figures"]["work_start_date"] = approval_estimate
         result["key_figures"]["job_start_date"] = job_start
-        record_unemployment_gap(result, status, job_start)
+        record_unemployment_gap(result, status, job_start, authorized_on=approval_estimate)
         result["summary"] = (f"Filing {filing_date} points to a normal processing ESTIMATE around "
                              f"{approval_estimate}, {relation} the {job_start} job start at {job_label}.")
     else:

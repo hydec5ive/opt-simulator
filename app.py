@@ -48,7 +48,8 @@ PAGE_CSS = """
     border-top: 1px solid #D3D8E0; padding: 0.5rem 0.4rem 0.55rem; }
 [class*="st-key-mrow-a-"] { background: #F7F8FA; }
 .st-key-mdetails { border-top: 2px solid #1B2433; padding: 0.6rem 0.4rem 0; }
-[class*="st-key-vsum-"] { border-left: 3px solid #A3161A; padding-left: 0.6rem; }
+[class*="st-key-vsum-"] { border-left: 3px solid #A3161A; padding-left: 0.5rem; }
+.st-key-moutcome p { font-size: 0.95rem; }
 [class*="st-key-headline-"] [data-testid="stAlertContainer"] { border-left: 5px solid currentColor; }
 /* URGENT gets its own orange box; Streamlit's st.warning alone is the WARNING yellow. */
 .st-key-headline-urgent [data-testid="stAlertContainer"], [class*="st-key-urgent-"] [data-testid="stAlertContainer"] {
@@ -283,9 +284,11 @@ def custom_answers(check_date):
                                                                key="c_days_as_of")
 
     # [rules.json: rules_not_modeled.items]  The engine reads these from special_situations.
+    # Last question on the form, after the facts.
     answers["special_situations"] = st.multiselect(
-        "Do any of these apply to you?", rules["rules_not_modeled"]["items"], key="c_special",
-        help="The tool doesn't model these. Choosing one shows the 'speak with your DSO' message.")
+        "Anything unusual about your case?", rules["rules_not_modeled"]["items"], key="c_special")
+    st.caption("These situations involve rules this tool doesn't model. If one applies, we'll point you to "
+               "your DSO instead of guessing.")
     return answers
 
 
@@ -576,10 +579,22 @@ def cell_job_start(result, options):
 def cell_unemployment(result):
     figures = result["key_figures"]
     used, limit = figures["unemployment_days_used"], figures["unemployment_days_limit"]
+    exceeded_on = figures.get("unemployment_limit_exceeded_on")
+    if used is None and exceeded_on:
+        # No job at all (the offer is lost): the days keep accruing until the limit is passed.
+        exceeded = next(event for event in result["events"] if event.get("kind") == "unemployment_limit_exceeded")
+        return cell(f"over the limit {exceeded_on}", [UNEMPLOYMENT_LIMIT_PATH],
+                    f"requested card start in {profile_source}, projected in calendar days",
+                    note=f"if the offer is lost: accruing from the {status['opt']['start_date']} OPT start",
+                    violation=exceeded["status"] == "violation")
     if used is None:
         return None
+    note = None
+    if exceeded_on:  # waiting: the day the limit is passed with no work
+        note = (f"over the limit from {exceeded_on}" if used > limit
+                else f"if the offer is lost: over the limit from {exceeded_on}")
     return cell(f"{used} of {limit}", [UNEMPLOYMENT_LIMIT_PATH],
-                f"days used from {profile_source}, projected in calendar days", violation=used > limit)
+                f"days used from {profile_source}, projected in calendar days", note=note, violation=used > limit)
 
 
 def cell_months(result):
@@ -644,8 +659,47 @@ def show_cell(item):
         st.caption(safe_markdown(item["note"]))
 
 
+def verdict(result, row_keys):
+    """The outcome in one short line, from figures the comparator returned (the full sentence is in the details).
+
+    A violation names its figure; otherwise "No violation" plus the first
+    figure that differs between the options (the matrix's own first row).
+    """
+    figures = result["key_figures"]
+    used, limit = figures["unemployment_days_used"], figures["unemployment_days_limit"]
+    if has_violation(result):
+        if used is not None and used > limit:
+            return f"VIOLATION: {used} unemployment days"  # the limit is in the row below
+        if used is None and figures.get("unemployment_limit_exceeded_on"):
+            return f"VIOLATION: over limit {figures['unemployment_limit_exceeded_on']}"
+        first = min((event for event in result["events"] if event["status"] == "violation"),
+                    key=lambda event: event["date"])
+        return f"VIOLATION: {first['label'][0].upper() + first['label'][1:].lower()}"
+    for key in row_keys:
+        if key == "vs_offer" and figures["days_vs_offer_start"] is not None:
+            days = figures["days_vs_offer_start"]
+            moved = "moved" in figures["days_vs_offer_start_date"]
+            if days == 0:
+                return "No violation · on the offer start"
+            if days < 0:
+                return f"No violation · {plural(-days, 'day')} early"
+            return (f"No violation · start moved {plural(days, 'day')}" if moved
+                    else f"No violation · {plural(days, 'day')} late")
+        if key == "unemployment" and used is not None:
+            return f"No violation · {used} of {limit} unemployment days"
+        if key == "months" and result["total_authorized_months"] is not None:
+            up_to = "up to " if "STEM extension, if" in result["months_explanation"] else ""
+            return f"No violation · {up_to}{result['total_authorized_months']} months authorized"
+        if key in ("estimate", "work_start") and figures["estimated_approval_date"]:
+            return f"No violation · ESTIMATE {figures['estimated_approval_date']}"
+    return "No violation"
+
+
 def show_details(result):
-    """Everything about one option that isn't in the matrix: dated events, months, costs, notes."""
+    """Everything about one option that isn't in the matrix: the full outcome, events, months, costs, notes."""
+    st.markdown(f"**Outcome:** {safe_markdown(result['summary'])}")
+    for item in result["missing_data"]:
+        st.caption(f":orange-badge[missing data] {safe_markdown(item)}")
     st.markdown("**Timeline**")
     for event in result["events"]:
         st.markdown(f"{event['date']} {STATUS_BADGES[event['status']]} {safe_markdown(event['label'])}",
@@ -788,15 +842,18 @@ elif scenario_names:
                     st.markdown(bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid=index),
                                 unsafe_allow_html=True)
 
+        # Outcome: one line per option; the full sentence is the first thing in its details.
+        row_keys = [row[0] for row in visible]
         for index, (spot, result) in enumerate(zip(outcome_spots, results)):
             with spot:
+                line = safe_markdown(verdict(result, row_keys))
+                missing = (" :orange-badge[missing data]" if result["missing_data"] else "")
+                help_text = "; ".join(result["missing_data"]) or None
                 if has_violation(result):
                     with st.container(key=f"vsum-{index}"):
-                        st.markdown(safe_markdown(result["summary"]))
+                        st.markdown(f":red[**{line}**]{missing}", help=help_text)
                 else:
-                    st.markdown(safe_markdown(result["summary"]))
-                for item in result["missing_data"]:
-                    st.caption(f":orange-badge[missing data] {safe_markdown(item)}")
+                    st.markdown(f"**{line}**{missing}", help=help_text)
 
         for row_index, (key, label, note, cells) in enumerate(visible):
             columns = matrix_row(f"mrow-{'a' if row_index % 2 else 'b'}-{key}", label, note)

@@ -14,6 +14,9 @@ support in the engine and comparator. Run it with:  python test_custom_profile.p
   G. "Not sure" STEM degree, and a searching student with no employer yet.
   H. No requested start date: no crash; scenarios that need it say so.
   I. New output uses no ranking or advice words and no gendered pronoun.
+  J. Unemployment runs to the later of the job start and the approval/guarantee date:
+     paying for premium with the offer date unchanged counts the same days as moving the
+     start to the guarantee date, and waiting counts to the ESTIMATE.
 None of the checks modifies any file.
 """
 
@@ -187,6 +190,28 @@ def check_wording(rules, processing_times):
     report("I: wording", [f"Words searched: {', '.join(words)}", f"Found: {found or 'none'}"], not found)
 
 
+def check_count_to_work_start(rules, processing_times):
+    """J: the count never assumes work before authorization."""
+    def counts(profile, on_date):
+        results = compare_scenarios(profile, ["pay_premium_processing", "premium_plus_short_delay",
+                                              "wait_and_risk_offer"], on_date, rules, processing_times)["scenarios"]
+        return {r["scenario"]: r["key_figures"]["unemployment_days_used"] for r in results}, results
+
+    arjun = next(p for p in load_profiles() if p["id"] == "early_start_date")
+    arjun_counts, arjun_results = counts(arjun, CHECK_DATE)
+    own = build_profile(student(application_status="pending", application_filed_date="2026-09-29",
+                                opt_requested_start_date="2026-12-24", offer_start_date="2027-01-14"),
+                        date(2026, 12, 3))
+    own_counts, _ = counts(own, date(2026, 12, 3))
+    wait = next(r for r in arjun_results if r["scenario"] == "wait_and_risk_offer")
+    lines = [f"Arjun: {arjun_counts}", f"Pending, offer 2027-01-14, start 2026-12-24: {own_counts}"]
+    passed = (arjun_counts["pay_premium_processing"] == arjun_counts["premium_plus_short_delay"] == 9
+              and arjun_counts["wait_and_risk_offer"] == 125
+              and any(e["status"] == "violation" for e in wait["events"])
+              and own_counts["pay_premium_processing"] == own_counts["premium_plus_short_delay"] == 26)
+    report("J: unemployment counted to the day work can start", lines, passed)
+
+
 if __name__ == "__main__":
     rules = load_rules()
     processing_times = load_processing_times()
@@ -200,4 +225,5 @@ if __name__ == "__main__":
     check_stem_unknown_and_searching(rules, processing_times)
     check_missing_start_date(rules, processing_times)
     check_wording(rules, processing_times)
+    check_count_to_work_start(rules, processing_times)
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")
