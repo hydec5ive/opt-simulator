@@ -485,8 +485,15 @@ if status["unhandled_case"]:
     for reason in status["unhandled_reasons"]:
         st.write(f"- {safe_markdown(reason)}")
 else:
-    for risk in status["risks"]:
+    # Risks that bear on a decision stay on the page; INFO-level notes are background.
+    decision_risks = [risk for risk in status["risks"] if risk["level"] in ("VIOLATION", "URGENT", "WARNING")]
+    background = [risk for risk in status["risks"] if risk not in decision_risks]
+    for risk in decision_risks:
         show_risk(risk)
+    if background:
+        with st.expander(f"Background notes ({len(background)})"):
+            for risk in background:
+                show_risk(risk)
     source_caption("Warning levels use warning_thresholds in rules.json (product decisions, not government rules).")
 
 # ---------------------------------------------------------------------------
