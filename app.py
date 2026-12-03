@@ -198,7 +198,7 @@ show_sources = st.toggle("Show sources and verification", value=False)
 if not show_sources:
     st.caption("Turn this on to see where each number comes from.")
 else:
-    st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team. "
+    st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
                f"No model makes any decision.")
 
 # ---------------------------------------------------------------------------
@@ -410,6 +410,15 @@ if (not status["unhandled_case"] and profile["application_status"] == "pending"
                          f"This tool can't work out what happens next. Please speak with your DSO.")
     status["unhandled_reasons"] = []
 
+# Guard: the grace period after OPT has already ended. Nothing after it is modeled,
+# so this is an unhandled case rather than a warning.
+grace_end = status["opt"]["grace_period_end_date"]
+if not status["unhandled_case"] and grace_end and grace_end < check_date:
+    status["unhandled_case"] = True
+    status["message"] = (f"Your OPT ended on {status['opt']['expiry_date']}, and the grace period ended on "
+                         f"{grace_end}. This tool doesn't model what happens after that. Please speak with your DSO.")
+    status["unhandled_reasons"] = []
+
 
 def one_line(message, minimum_characters=40):
     """Return the opening sentence(s) of a message, adding sentences until it's long enough to say something."""
@@ -499,9 +508,6 @@ def risk_headline(risk):
     if kind == "opt_expiring":
         return f"Your OPT ends in {plural(facts['days'], 'day')} ({facts['expiry_date']})."
     if kind == "opt_expired":
-        if facts["grace_end"] < check_date:
-            return (f"Your OPT ended on {facts['expiry_date']}, and the grace period ended on {facts['grace_end']}. "
-                    f"This tool doesn't model what happens after that. Please speak with your DSO.")
         return f"Your OPT ended on {facts['expiry_date']}. The grace period ends {facts['grace_end']}."
     return one_line(risk["message"])
 
