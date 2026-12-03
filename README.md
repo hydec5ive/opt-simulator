@@ -33,6 +33,28 @@ Then open http://localhost:8501
 Both flags keep the app offline. Without them Streamlit contacts the
 internet at startup.
 
+## Enter your own situation
+
+At the top of the page, choose **My own situation** instead of a demo
+student. The form asks only what applies: someone who hasn't filed never
+sees card dates, and only someone choosing between offers sees offer rows.
+Nothing entered is saved or sent anywhere.
+
+- **Not filed yet?** The page shows whether the filing window is open, how
+  many days are left, and compares filing now with filing on the last
+  allowed day: the approval estimate each one leads to, and whether it
+  lands before a job start.
+- **Not sure** whether your degree is STEM-designated, or whether an
+  employer uses E-Verify? The page runs both answers and shows what
+  changes, such as 36 months of authorized work time against 12.
+- **Which comparisons appear** depends on application and employment
+  status (the table in `custom_profile.py`). Any that can't be worked out
+  from what you entered are listed under "Not shown, and why", with the
+  missing information named.
+
+`custom_profile.py` builds the profile and `test_custom_profile.py` checks
+it. The engine and comparator are the same ones the demo students use.
+
 ## How it's built
 
 | File | What it does |
