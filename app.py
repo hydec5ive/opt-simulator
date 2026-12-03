@@ -23,16 +23,21 @@ Ground rules this page follows
   Sources and "needs verification" badges show when the "Show sources and
   verification" toggle is on; the hover tooltips carry them either way.
 - It describes outcomes only: no ranking, no picking, no advice words.
-- Offline: it reads local files only. Nothing is saved or written to disk.
+- Local first: calculations read local files only. The one network use is the live rule
+  check (live_check.py): two fixed, read-only government queries that send no student data
+  and only raise a flag. Its last result is saved to live_check_cache.json; nothing a
+  student enters is saved or sent.
 """
 
 import zlib
+from datetime import datetime
 
 import streamlit as st
 
 from comparator import SCENARIO_TITLES, compare_scenarios
 from custom_profile import build_profile, check_answers, what_if_unknowns
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
+import live_check
 from timeline_bar import LEGEND, bar_range, bar_svg, has_violation, range_size
 
 st.set_page_config(page_title="OPT Timeline Simulator", layout="wide")
@@ -125,6 +130,7 @@ def number_sources(rule_paths=(), other_source=None):
 RULE_TAG = ":blue-badge[Rule]"      # read from rules.json (a government source) or computed from it
 PERSON_TAG = ":gray-badge[Person]"  # entered or decided by a person: profile answers, the processing
                                     # time in processing_times.json, and our product decisions
+LIVE_TAG = ":violet-badge[Live]"    # fetched from a government API (live_check.py); never used in a calculation
 
 
 def is_person_decision(path):
@@ -199,7 +205,77 @@ if not show_sources:
     st.caption("Turn this on to see where each number comes from.")
 else:
     st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
-               f"No model makes any decision.")
+               f"{LIVE_TAG} fetched from a government API just now. No model makes any decision.")
+
+
+# ---------------------------------------------------------------------------
+# Live rule check (live_check.py): flags new publications, never changes a calculation
+# ---------------------------------------------------------------------------
+
+def fetch_time_text(fetched_at):
+    return datetime.fromisoformat(fetched_at).strftime("%Y-%m-%d %H:%M")
+
+
+def document_line(document):
+    new = " · **new since verification**" if document["new"] else ""
+    return (f"- {document['publication_date']} · {safe_markdown(document['type'])} · "
+            f"[{safe_markdown(document['title'])}]({document['html_url']}){new}")
+
+
+def show_rule_check():
+    if "live_check" not in st.session_state:  # one fetch per session
+        st.session_state["live_check"] = live_check.fetch_all()
+    fetched = st.session_state["live_check"]
+    verified_on = live_check.review_date(rules)
+    verified, total = live_check.verified_count(rules)
+    check = live_check.rule_check(verified_on, fetched)
+    since = f"{verified_on} ({verified} of {total} rules)" if verified_on else None
+    names = live_check.SOURCES
+    label = "Live check" if all(fetched[s]["live"] for s in names) else "Last saved check"
+    missing = " or ".join(names[s][0] for s in names if not fetched[s]["ok"])
+
+    if check["state"] == "green":
+        st.success(f"{label}: no rule changes published since we verified our rules on {since}.", icon="✅")
+    elif check["state"] == "amber":
+        st.warning(f"New rules have been published since we verified ours on {since}. Confirm with your DSO.",
+                   icon="⚠️")
+    elif check["state"] == "unverified":
+        st.info(f"{label}: our rules haven't been verified against official sources yet "
+                f"({verified} of {total} rules verified), so we can't say what's new since. "
+                f"Confirm with your DSO.", icon="ℹ️")
+    else:
+        st.info(f"Live check incomplete: couldn't reach {missing}, so we can't confirm that nothing was "
+                f"published since we verified our rules on {since}. Confirm with your DSO.", icon="ℹ️")
+    if check["proposed_new"]:
+        count = len(check["proposed_new"])
+        st.caption(f"{count} proposed rule{'s' if count != 1 else ''} published since {verified_on}, "
+                   f"not yet in force.")
+    for source in live_check.SOURCES:
+        result, name = fetched[source], live_check.SOURCES[source][0]
+        if not result["live"]:
+            last = (f"showing the last check from {fetch_time_text(result['fetched_at'])}"
+                    if result["ok"] else "no earlier check is saved")
+            st.caption(f"Couldn't reach {name}; {last}.")
+
+    with st.expander(f"What the live check found ({len(check['documents'])} documents)"):
+        lines = []
+        if check["amendment_date"]:
+            new = " · **new since verification**" if check["amendment_new"] else ""
+            lines.append(f"- {check['amendment_date']} · 8 CFR 214.2 last amended (eCFR){new}. This section "
+                         f"covers every visa category, not only F-1, so an amendment may not change OPT rules.")
+        lines += [document_line(document) for document in check["documents"]]
+        st.markdown("\n".join(lines) or "Neither source could be reached, and no earlier check is saved.")
+        st.caption("Newest five documents from the Department of Homeland Security that mention "
+                   "\"optional practical training\". The Federal Register shows what was published, not whether "
+                   "a court later blocked it. That's why a person verifies the rules.")
+        if show_sources:
+            times = [f"{live_check.SOURCES[s][0]} {'fetched' if fetched[s]['live'] else 'saved'} "
+                     f"{fetch_time_text(fetched[s]['fetched_at'])}" for s in live_check.SOURCES if fetched[s]["ok"]]
+            st.caption(f"{LIVE_TAG} source: {'; '.join(times) or 'no data'}. {PERSON_TAG} verification date: "
+                       f"rules.json _last_reviewed ({safe_markdown(rules.get('_last_reviewed'))}).")
+
+
+show_rule_check()
 
 # ---------------------------------------------------------------------------
 # Section 1: Who are you?

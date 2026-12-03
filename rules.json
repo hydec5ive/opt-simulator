@@ -2,6 +2,7 @@
   "_comment": "SINGLE SOURCE OF TRUTH for every OPT rule, fee, and deadline. No rule, fee, or duration may be hard-coded anywhere else in the application. Every entry must carry a source_url and a verified_date before the demo.",
   "_schema_version": "0.1",
   "_last_reviewed": "NOT YET REVIEWED",
+  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED; the live rule check at the top of the page shows how many that is. The live check compares new government publications against this date.",
   "_reviewer": "NOT YET ASSIGNED",
 
   "_verification_status_key": {

@@ -30,8 +30,32 @@ shows it.
 
 Then open http://localhost:8501
 
-Both flags keep the app offline. Without them Streamlit contacts the
-internet at startup.
+Both flags stop Streamlit itself from contacting the internet. The app
+then makes exactly two read-only public queries, for the live rule check:
+the eCFR (latest amendment date of 8 CFR 214.2) and the Federal Register
+(newest five DHS documents mentioning "optional practical training"). The
+queries are fixed text and send nothing a student enters. They time out
+after 5 seconds; if they fail, the app shows the last saved check and
+everything else works offline.
+
+## Live rule check
+
+The box at the top compares those two queries with the date in
+`rules.json` → `_last_reviewed`, which a person sets after verifying the
+rules (it covers only the entries marked `VERIFIED`; the box shows how
+many, e.g. "6 of 29 rules").
+
+- **Green:** nothing published after that date.
+- **Amber:** a final rule, or an eCFR amendment of 8 CFR 214.2, is dated
+  after it. 214.2 covers every visa category, so an amendment may not
+  touch F-1 rules; the box says so.
+- **Proposed rules** never turn it amber; they get a line, "N proposed
+  rules published since D, not yet in force".
+- **Not verified:** while `_last_reviewed` is not a date, the box says the
+  comparison can't be made and lists what was published.
+
+Live data never changes a calculation; it only raises a flag. The last
+successful result is saved to `live_check_cache.json` (not committed).
 
 ## Enter your own situation
 
@@ -67,17 +91,19 @@ it. The engine and comparator are the same ones the demo students use.
 | `custom_profile.py` | Turns a student's own answers into a profile, picks the scenarios that fit, and shows what each "not sure" answer changes |
 | `engine.py` | Where a student stands today: dates, unemployment days, eligibility, risks |
 | `comparator.py` | What happens under each scenario, with timelines and itemized costs |
+| `live_check.py` | The live rule check: two fixed, read-only government queries, the cache file, and the green/amber decision. Nothing else reads it |
 | `timeline_bar.py` | Draws each scenario's short timeline bar (today, job start, approval, and the stretch that overshoots), all on one scale per student |
 | `app.py` | The Streamlit interface. Section 3 is a matrix: options as columns, and only the figures that differ as rows |
 | `.streamlit/config.toml` | The page theme: colors, with status colors kept for meaning only, and fonts (system fonts only, nothing downloaded) |
-| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py` | Run these to check the logic without the UI |
+| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py`, `test_live_check.py` | Run these to check the logic without the UI. `test_live_check.py` uses saved API responses in `test_data/live/`, plus one live check that is skipped when offline |
 | `README_DATA.md` | How to look up and update the processing time |
 
 With **Show sources and verification** on, every source carries a tag:
 **Rule** for anything read from `rules.json` or computed from it, and
 **Person** for anything a person entered or decided (profile answers, the
 processing time in `processing_times.json`, and the warning thresholds,
-which are our product decisions). No model makes any decision.
+which are our product decisions), and **Live** for what was fetched from
+a government API just now. No model makes any decision.
 
 ## What it deliberately will not do
 
@@ -94,6 +120,9 @@ Every entry in `rules.json` carries a `verification_status`. To verify one:
 2. Confirm the number
 3. Fill in `source_url` if blank, set `verified_date` to today
 4. Change `verification_status` to `VERIFIED`
+
+When you finish, set `_last_reviewed` at the top of `rules.json` to
+today's date; the live rule check compares against it.
 
 If a number is wrong, fix it and tell the team. The app recalculates
 automatically, since nothing is hard-coded.
