@@ -57,6 +57,8 @@ SCENARIO_TITLES = {
     "switch_employers_later": "Switch to E-Verify employer later",
     "accept_everify_employer": "Accept the E-Verify employer",
     "accept_non_everify_employer": "Accept the non-E-Verify employer",
+    "file_now": "File now (or when the window opens)",
+    "file_at_window_close": "File on the last allowed day",
 }
 
 
@@ -86,6 +88,9 @@ def new_result(scenario_name):
         "key_figures": {
             "days_vs_offer_start": None,       # CALENDAR days; positive = after the original offer start
             "days_vs_offer_start_date": "",    # which date was compared with the offer start
+            "compared_job_start": None,        # the job start date used, when not profile offer_start_date
+            "filing_date": None,               # filing-date scenarios: the I-765 filing date used
+            "estimated_approval_date": None,   # filing-date scenarios: normal processing ESTIMATE
             "unemployment_days_used": None,    # CALENDAR days used under this path
             "unemployment_days_limit": None,
         },
@@ -130,15 +135,15 @@ def missing_cost_line(description, missing_what):
     }
 
 
-def filing_fee_already_paid(profile, rule_book):
-    """Return the I-765 fee the student already paid, based on online vs paper filing."""
+def filing_fee_already_paid(profile, rule_book, timing="already paid"):
+    """Return the I-765 fee line, based on online vs paper filing ("already paid" unless told otherwise)."""
     filed_online = profile.get("filed_online")
     if filed_online is True:
         # [rules.json: fees.i765_filing_online]
-        return fee_line(rule_book, "fees.i765_filing_online", "I-765 filing fee (online)", "already paid")
+        return fee_line(rule_book, "fees.i765_filing_online", "I-765 filing fee (online)", timing)
     if filed_online is False:
         # [rules.json: fees.i765_filing_paper]
-        return fee_line(rule_book, "fees.i765_filing_paper", "I-765 filing fee (paper)", "already paid")
+        return fee_line(rule_book, "fees.i765_filing_paper", "I-765 filing fee (paper)", timing)
     return missing_cost_line("I-765 filing fee", "profile field filed_online (online or paper?)")
 
 
@@ -167,7 +172,7 @@ def unemployment_gap_event(status, job_start_date, extra_detail=""):
     """Event for the CALENDAR days between OPT start and job start, which count as unemployment."""
     opt_start = status["opt"]["start_date"]
     unemployment = status["unemployment"]
-    if job_start_date <= opt_start:
+    if opt_start is None or job_start_date <= opt_start:
         return None
     gap_days = calendar_days_between(opt_start, job_start_date)
     days_used_by_job_start = unemployment["unemployment_days_used"] + gap_days
@@ -218,13 +223,23 @@ def common_opt_events(profile, status):
     if filed_date:
         events.append(make_event(filed_date, "I-765 filed", OK))
     events.append(make_event(status["checked_on"], "Check date (today in this demo)", OK))
-    start_word = "requested" if opt["expiry_is_expected"] else "approved"
+    if opt["start_date"] is None:
+        return events  # no requested/planned start date entered: no OPT dates to show
+    start_word = ("planned" if profile["application_status"] == "not_filed" else
+                  "requested" if opt["expiry_is_expected"] else "approved")
     events.append(make_event(opt["start_date"], f"OPT start ({start_word} card date)", OK))
     end_word = "Expected OPT end" if opt["expiry_is_expected"] else "OPT end (card date)"
     events.append(make_event(opt["expiry_date"], end_word, OK))
     events.append(make_event(opt["grace_period_end_date"], "Grace period ends", OK,
                              "Days to depart, change status, or transfer after OPT ends."))
     return events
+
+
+def missing_opt_dates(status):
+    """Name the missing input when the OPT start and end dates can't be worked out (empty if present)."""
+    if status["opt"]["start_date"] is None:
+        return ["an OPT start date (requested start date on the application, or the card dates)"]
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -238,7 +253,7 @@ def check_pending_offer_data(profile, status):
         missing.append("a pending application (this application is already decided)")
     if not profile.get("offer_start_date"):
         missing.append("profile field offer_start_date")
-    return missing
+    return missing + missing_opt_dates(status)
 
 
 def premium_deadline(profile, status, rule_book):
@@ -590,6 +605,7 @@ def scenario_accept_employer(profile, status, rule_book, everify_value):
         missing.append(f"a competing offer with everify = {str(everify_value).lower()}")
     elif not offer.get("start_date"):
         missing.append(f"start_date for the {offer['employer']} offer")
+    missing += missing_opt_dates(status)
     if missing:
         return cannot_evaluate(result, missing)
 
@@ -613,6 +629,9 @@ def scenario_accept_employer(profile, status, rule_book, everify_value):
         result["events"] += stem_events
         result["notes"] += stem_notes
         result["costs"].append(stem_fee)
+    elif not profile.get("stem_designated"):
+        result["notes"].append(f"No STEM extension on this path: the degree ({profile.get('major')}) is "
+                               f"not marked STEM-designated.")
     else:
         result["notes"].append(f"{offer['employer']} is not enrolled in E-Verify, so no STEM extension "
                                f"through this employer.")
@@ -650,7 +669,7 @@ def scenario_take_any_qualifying_employment(profile, status, rule_book, options=
 
     conditions = f"at least {min_hours} hours per week"
     if must_relate:
-        conditions += f" and related to her degree ({profile.get('major')})"
+        conditions += f" and related to their degree ({profile.get('major')})"
 
     result["key_figures"]["unemployment_days_used"] = days_used_at_start
     result["key_figures"]["unemployment_days_limit"] = limit
@@ -694,6 +713,7 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
         missing.append("a competing offer with everify = false and a start_date")
     if not profile.get("stem_designated"):
         missing.append("a STEM-designated degree (profile stem_designated is not true)")
+    missing += missing_opt_dates(status)
     if missing:
         return cannot_evaluate(result, missing)
 
@@ -768,6 +788,84 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
     return result
 
 
+# ---------------------------------------------------------------------------
+# Not filed yet: when to file (filing plan comes from the engine)
+# ---------------------------------------------------------------------------
+
+def planned_job_start(profile):
+    """The job start to compare against: the accepted offer, else the earliest competing offer."""
+    if profile.get("offer_start_date"):
+        return parse_date(profile["offer_start_date"]), profile.get("current_employer") or "the offer"
+    offers = [offer for offer in profile.get("competing_offers", []) if offer.get("start_date")]
+    if offers:
+        first = min(offers, key=lambda offer: offer["start_date"])
+        return parse_date(first["start_date"]), f"{first['employer']} (earliest offer)"
+    return None, None
+
+
+def scenario_filing_date(profile, status, rule_book, which):
+    """File on the earliest or the latest allowed day; show the normal processing ESTIMATE that follows."""
+    result = new_result("file_now" if which == "earliest" else "file_at_window_close")
+    plan = status.get("filing_plan")
+    if profile["application_status"] != "not_filed":
+        return cannot_evaluate(result, ["an application that is not filed yet (this one is already filed)"])
+    if not plan["available"]:
+        return cannot_evaluate(result, [f"an allowed filing date ({plan['message']})"])
+    option = plan[which]
+    estimate = option["estimate"]
+    if not estimate["available"]:
+        return cannot_evaluate(result, missing_estimate_items(estimate))
+
+    filing_date = option["filing_date"]
+    approval_estimate = estimate["estimated_approval_date"]
+    result["events"] = common_opt_events(profile, status)
+    result["events"].append(make_event(filing_date, "I-765 filed (in this scenario)",
+                                       WARNING if which == "latest" else OK,
+                                       f"Filing date is {option['reason']}."))
+    result["events"].append(normal_estimate_event(estimate))
+    result["key_figures"]["filing_date"] = filing_date
+    result["key_figures"]["estimated_approval_date"] = approval_estimate
+
+    opt_start = status["opt"]["start_date"]
+    if opt_start and approval_estimate > opt_start:
+        result["notes"].append(f"The approval ESTIMATE ({approval_estimate}) is after the planned OPT start "
+                               f"({opt_start}). Expected OPT dates assume approval by the start date; the "
+                               f"card dates may then differ. Confirm with your DSO.")
+
+    job_start, job_label = planned_job_start(profile)
+    if job_start:
+        result["events"].append(offer_start_event(job_start, approval_estimate, "Normal processing ESTIMATE"))
+        gap_event = unemployment_gap_event(status, job_start)
+        if gap_event:
+            result["events"].append(gap_event)
+        gap = calendar_days_between(job_start, approval_estimate)
+        relation = (f"{gap} calendar days after" if gap > 0 else
+                    "on" if gap == 0 else f"{-gap} calendar days before")
+        result["key_figures"]["days_vs_offer_start"] = gap
+        result["key_figures"]["days_vs_offer_start_date"] = "normal processing ESTIMATE"
+        result["key_figures"]["compared_job_start"] = job_start
+        result["summary"] = (f"Filing {filing_date} points to a normal processing ESTIMATE around "
+                             f"{approval_estimate}, {relation} the {job_start} job start at {job_label}.")
+    else:
+        result["summary"] = (f"Filing {filing_date} points to a normal processing ESTIMATE around "
+                             f"{approval_estimate}. No job start date was entered to compare it with.")
+
+    other = plan["latest" if which == "earliest" else "earliest"]
+    shift = calendar_days_between(other["filing_date"], filing_date)
+    if shift:
+        result["notes"].append(f"The other filing date in this comparison is {other['filing_date']}; this one "
+                               f"is {abs(shift)} calendar days {'later' if shift > 0 else 'earlier'}, and the "
+                               f"ESTIMATE moves with it.")
+    result["notes"].extend(plan["notes"])
+    if estimate.get("percentile") is not None:
+        result["notes"].append(f"{estimate['percentile']}% is a percentile: some cases take longer than "
+                               f"{estimate['months_estimate']} months.")
+    result["costs"] = [filing_fee_already_paid(profile, rule_book, timing="paid when filing")]
+    stem_possible = status["stem_extension"]["eligible"] is True
+    result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
+    return result
+
+
 SCENARIO_FUNCTIONS = {
     "pay_premium_processing": scenario_pay_premium_processing,
     "negotiate_later_start": scenario_negotiate_later_start,
@@ -779,6 +877,9 @@ SCENARIO_FUNCTIONS = {
         lambda profile, status, rule_book: scenario_accept_employer(profile, status, rule_book, True),
     "accept_non_everify_employer":
         lambda profile, status, rule_book: scenario_accept_employer(profile, status, rule_book, False),
+    "file_now": lambda profile, status, rule_book: scenario_filing_date(profile, status, rule_book, "earliest"),
+    "file_at_window_close":
+        lambda profile, status, rule_book: scenario_filing_date(profile, status, rule_book, "latest"),
 }
 
 # Scenarios that accept extra inputs (dates the UI can set). Others take none.

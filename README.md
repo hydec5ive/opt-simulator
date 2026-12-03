@@ -40,10 +40,11 @@ internet at startup.
 | `rules.json` | Every OPT rule, fee and deadline, each with a source URL and verification status. **No rule is hard-coded in the code.** Change a number here and the app's answers change. |
 | `processing_times.json` | USCIS processing time, entered by hand. Their API blocks automated requests, so we chose verified manual entry over scraping. |
 | `profiles.json` | Three demo students, each exercising a different use case |
+| `custom_profile.py` | Turns a student's own answers into a profile, picks the scenarios that fit, and shows what each "not sure" answer changes |
 | `engine.py` | Where a student stands today: dates, unemployment days, eligibility, risks |
 | `comparator.py` | What happens under each scenario, with timelines and itemized costs |
 | `app.py` | The Streamlit interface |
-| `test_engine.py`, `test_comparator.py` | Run these to check the logic without the UI |
+| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py` | Run these to check the logic without the UI |
 | `README_DATA.md` | How to look up and update the processing time |
 
 ## What it deliberately will not do

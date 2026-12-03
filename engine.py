@@ -193,7 +193,10 @@ def describe_window(on_date, opens_on, closes_on):
             "state": "not open yet",
             "opens_on": opens_on,
             "closes_on": closes_on,
-            "summary": f"Not open yet. Opens {opens_on} ({days_until_open} calendar days from now).",
+            "calendar_days_until_open": days_until_open,
+            "calendar_days_left": calendar_days_between(on_date, closes_on) if closes_on else None,
+            "summary": f"Not open yet. Opens {opens_on} ({days_until_open} calendar days from now)"
+                       + (f" and closes {closes_on}." if closes_on else "."),
         }
     if closes_on is None:
         return {
@@ -246,7 +249,7 @@ UNMODELED_CASE_DETECTORS = {
 
 # Values the engine knows how to handle. Anything else goes to the DSO.
 SUPPORTED_OPT_TYPES = ("initial", "stem_extension")
-SUPPORTED_APPLICATION_STATUSES = ("pending", "approved")
+SUPPORTED_APPLICATION_STATUSES = ("not_filed", "pending", "approved")
 
 
 def find_unmodeled_cases(profile, rule_book):
@@ -269,6 +272,11 @@ def find_unmodeled_cases(profile, rule_book):
         matched_items.append(f"Unsupported opt_type: {profile.get('opt_type')!r}")
     if profile.get("application_status") not in SUPPORTED_APPLICATION_STATUSES:
         matched_items.append(f"Unsupported application_status: {profile.get('application_status')!r}")
+    if profile.get("opt_type") == "stem_extension" and profile.get("application_status") == "not_filed":
+        # The STEM filing window is relative to the initial OPT end date, which the engine
+        # reports for a student on initial OPT. A not-yet-filed extension isn't modeled here.
+        matched_items.append("STEM extension not filed yet: enter the initial OPT details instead; "
+                             "the STEM extension filing window is shown there")
 
     return matched_items, items_without_detector
 
@@ -300,20 +308,27 @@ def get_opt_dates(profile, on_date, rule_book):
                 f"Card end date {expiry_date} differs from start + {period_months} months "
                 f"({rule_based_expiry}). The card date is used."
             )
-    else:  # pending
-        start_date = parse_date(profile["opt_requested_start_date"])
-        expiry_date = end_of_period(start_date, period_months)
+    else:  # pending or not_filed: dates follow the requested (or planned) start date
+        start_date = parse_date(profile.get("opt_requested_start_date"))
+        expiry_date = end_of_period(start_date, period_months) if start_date else None
         expiry_is_expected = True
-        notes.append(
-            "Expected dates assume approval arrives on or before the requested start date. "
-            "The approved card dates may differ. Confirm with your DSO."
-        )
+        if start_date is None:
+            word = "planned" if application_status == "not_filed" else "requested"
+            notes.append(f"No {word} OPT start date entered, so the expected OPT start and end dates "
+                         f"can't be worked out.")
+        else:
+            notes.append(
+                "Expected dates assume approval arrives on or before the requested start date. "
+                "The approved card dates may differ. Confirm with your DSO."
+            )
 
     # [rules.json: initial_opt.grace_period_days_after_opt_ends]  (CALENDAR days)
     grace_period_days = rule_book.get("initial_opt.grace_period_days_after_opt_ends")
-    grace_period_end_date = expiry_date + timedelta(days=grace_period_days)
+    grace_period_end_date = expiry_date + timedelta(days=grace_period_days) if expiry_date else None
 
-    if application_status == "pending":
+    if application_status == "not_filed":
+        phase = "not filed yet"
+    elif application_status == "pending":
         phase = "application pending"
     elif on_date < start_date:
         phase = "approved, not started yet"
@@ -329,7 +344,7 @@ def get_opt_dates(profile, on_date, rule_book):
         "start_date": start_date,
         "expiry_date": expiry_date,
         "expiry_is_expected": expiry_is_expected,
-        "calendar_days_until_expiry": calendar_days_between(on_date, expiry_date),
+        "calendar_days_until_expiry": calendar_days_between(on_date, expiry_date) if expiry_date else None,
         "grace_period_end_date": grace_period_end_date,
         "notes": notes,
     }
@@ -338,8 +353,20 @@ def get_opt_dates(profile, on_date, rule_book):
 def get_normal_processing_estimate(profile, processing_times):
     """Estimate a normal (non-premium) approval date from processing_times.json, or explain why not."""
     # Source: processing_times.json (entered by hand). Never guessed.
-    estimate = {
-        "applies": profile["application_status"] == "pending",
+    estimate = new_estimate(applies=profile["application_status"] == "pending")
+    if not estimate["applies"]:
+        estimate["message"] = ("Not needed: application not filed yet (see the filing plan)."
+                               if profile["application_status"] == "not_filed"
+                               else "Not needed: application is not pending.")
+        return estimate
+    return estimate_from_filing_date(estimate, parse_date(profile.get("application_filed_date")),
+                                     profile.get("service_center"), processing_times)
+
+
+def new_estimate(applies):
+    """An empty processing estimate, filled in by estimate_from_filing_date."""
+    return {
+        "applies": applies,
         "available": False,
         "label": "ESTIMATE",
         "estimated_approval_date": None,
@@ -349,9 +376,10 @@ def get_normal_processing_estimate(profile, processing_times):
         "caveat": None,
         "message": "",
     }
-    if not estimate["applies"]:
-        estimate["message"] = "Not needed: application is not pending."
-        return estimate
+
+
+def estimate_from_filing_date(estimate, filed_date, service_center, processing_times):
+    """Fill in a normal processing estimate for an application filed (or to be filed) on filed_date."""
     if processing_times is None:
         estimate["message"] = "processing_times.json not found, so no normal processing estimate is shown."
         return estimate
@@ -360,7 +388,6 @@ def get_normal_processing_estimate(profile, processing_times):
     estimate["caveat"] = processing_times.get("_uscis_caveat")
     estimate["looked_up_date"] = parse_date(processing_times.get("looked_up_date"))
 
-    service_center = profile.get("service_center")
     # [processing_times.json: service_centers.<center>]
     center_entry = processing_times.get("service_centers", {}).get(service_center)
     if center_entry is None:
@@ -377,7 +404,6 @@ def get_normal_processing_estimate(profile, processing_times):
                                f"is estimated. See README_DATA.md to add it.")
         return estimate
 
-    filed_date = parse_date(profile.get("application_filed_date"))
     if filed_date is None:
         estimate["message"] = "No application_filed_date in the profile, so no estimate can be made."
         return estimate
@@ -494,6 +520,10 @@ def get_stem_eligibility(profile, rule_book):
     if profile["opt_type"] == "stem_extension":
         return {"eligible": "already on STEM extension", "reasons": ["Student is already on the STEM extension."]}
 
+    if profile.get("stem_designated") is None:
+        reasons.append(f"Not confirmed whether the degree ({profile.get('major')}) is STEM-designated. "
+                       f"The DSO or the CIP code on the I-20 can confirm it.")
+        return {"eligible": "depends on whether the degree is STEM-designated", "reasons": reasons}
     if not profile.get("stem_designated"):
         return {
             "eligible": False,
@@ -520,6 +550,8 @@ def get_stem_eligibility(profile, rule_book):
             eligible = True
         elif outcomes == {False}:
             eligible = False
+        elif len(employer_results) == 1:
+            eligible = "depends on the employer's E-Verify status"
         else:
             eligible = "depends on which offer is accepted"
 
@@ -568,7 +600,11 @@ def get_filing_windows(profile, on_date, opt_dates, stem_eligibility, rule_book)
             initial_window["filing_note"] = f"Filed {filed_date}, inside the window."
 
     # STEM extension window: only relevant if the student could get one.
-    if stem_eligibility["eligible"] is False or profile["opt_type"] == "stem_extension":
+    if opt_dates["expiry_date"] is None and profile["opt_type"] != "stem_extension" \
+            and stem_eligibility["eligible"] is not False:
+        stem_window = {"state": "not applicable", "summary": "Not worked out yet: it depends on the OPT "
+                       "end date, which needs a requested OPT start date."}
+    elif stem_eligibility["eligible"] is False or profile["opt_type"] == "stem_extension":
         stem_window = {"state": "not applicable", "summary": "Not applicable (not STEM-extension eligible)."}
         if profile["opt_type"] == "stem_extension":
             stem_window["summary"] = "Not applicable (already on STEM extension)."
@@ -596,6 +632,49 @@ def get_filing_windows(profile, on_date, opt_dates, stem_eligibility, rule_book)
             stem_window["summary"] += " (Based on the EXPECTED OPT expiry.)"
 
     return {"initial_opt": initial_window, "stem_extension": stem_window}
+
+
+def get_filing_plan(profile, on_date, filing_windows, processing_times, rule_book):
+    """For a student who hasn't filed: the earliest and latest filing dates, each with an approval ESTIMATE."""
+    # CALENDAR days throughout. Returns None when the application is already filed.
+    if profile["application_status"] != "not_filed":
+        return None
+    window = filing_windows["initial_opt"]
+    plan = {"available": False, "message": "", "earliest": None, "latest": None, "notes": []}
+    if window["state"] == "closed":
+        plan["message"] = f"The initial OPT filing window closed on {window['closes_on']}."
+        return plan
+
+    earliest, earliest_reason = (on_date, "the check date (window is open)") if window["state"] == "open" \
+        else (window["opens_on"], "the day the filing window opens")
+    latest, latest_reason = window["closes_on"], "the last day of the filing window"
+
+    # [rules.json: initial_opt.days_after_dso_recommendation_to_file]  (CALENDAR days)
+    dso_days = rule_book.get("initial_opt.days_after_dso_recommendation_to_file")
+    dso_date = parse_date(profile.get("dso_recommendation_date"))
+    if dso_date:
+        dso_deadline = dso_date + timedelta(days=dso_days)
+        if dso_date > earliest:
+            earliest, earliest_reason = dso_date, "the DSO recommendation date"
+        if dso_deadline < latest:
+            latest, latest_reason = dso_deadline, f"{dso_days} calendar days after the DSO recommendation"
+    else:
+        plan["notes"].append(f"Filing also needs the DSO's OPT recommendation in SEVIS, and the I-765 must be "
+                             f"filed within {dso_days} calendar days of it. No recommendation date was "
+                             f"entered, so that limit isn't applied to these dates.")
+    if latest < earliest:
+        plan["message"] = (f"No filing date fits: the latest allowed date ({latest}, {latest_reason}) is "
+                           f"before the earliest ({earliest}, {earliest_reason}).")
+        return plan
+
+    for key, filing_date, reason in (("earliest", earliest, earliest_reason), ("latest", latest, latest_reason)):
+        estimate = estimate_from_filing_date(new_estimate(applies=True), filing_date,
+                                             profile.get("service_center"), processing_times)
+        plan[key] = {"filing_date": filing_date, "reason": reason, "estimate": estimate}
+    plan["available"] = True
+    plan["message"] = (f"Earliest filing date {earliest} ({earliest_reason}); latest {latest} "
+                       f"({latest_reason}); {calendar_days_between(earliest, latest)} calendar days apart.")
+    return plan
 
 
 def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, processing_estimate, rule_book):
@@ -633,7 +712,8 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     may_work_early = rule_book.get("employment_rules.may_work_before_ead_approved")
     offer_start_date = parse_date(profile.get("offer_start_date"))
     offer_blocked_by_card_start = bool(
-        not may_work_early and offer_start_date and offer_start_date < opt_dates["start_date"]
+        not may_work_early and offer_start_date and opt_dates["start_date"]
+        and offer_start_date < opt_dates["start_date"]
     )
     if offer_blocked_by_card_start:
         gap = calendar_days_between(offer_start_date, opt_dates["start_date"])
@@ -657,7 +737,7 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     if offer_start_date and profile.get("current_employer"):
         job_starts.append((profile["current_employer"], offer_start_date, False))
     for employer, job_start, is_competing_offer in job_starts:
-        if job_start and job_start > opt_dates["start_date"]:
+        if job_start and opt_dates["start_date"] and job_start > opt_dates["start_date"]:
             gap = calendar_days_between(opt_dates["start_date"], job_start)
             prefix = f"If {employer} is accepted: starts" if is_competing_offer else f"{employer} starts"
             add("INFO", f"{prefix} {job_start}, {gap} calendar days after OPT starts "
@@ -689,7 +769,9 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     # [rules.json: warning_thresholds.opt_expiry_warn_days]
     expiry_warn_days = rule_book.get("warning_thresholds.opt_expiry_warn_days")
     days_to_expiry = opt_dates["calendar_days_until_expiry"]
-    if 0 <= days_to_expiry <= expiry_warn_days:
+    if days_to_expiry is None:
+        pass  # no OPT end date yet (no requested start date entered)
+    elif 0 <= days_to_expiry <= expiry_warn_days:
         add("WARNING", f"OPT expires in {days_to_expiry} calendar days ({opt_dates['expiry_date']}).")
     elif days_to_expiry < 0:
         add("WARNING", f"OPT expired on {opt_dates['expiry_date']}. Grace period ends "
@@ -710,9 +792,14 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
                                 rule_book, add):
     """Explain how a pending application lines up with the offer start (CALENDAR and BUSINESS days)."""
     calendar_days_to_offer = calendar_days_between(on_date, offer_start_date)
+    if opt_dates["start_date"]:
+        card_start_text = (f"The requested card start date ({opt_dates['start_date']}) does not block "
+                           f"this offer, so approval timing is what matters.")
+    else:
+        card_start_text = ("No requested card start date was entered, so only approval timing is "
+                           "compared with the offer.")
     message = (f"Application pending. Offer starts {offer_start_date} ({calendar_days_to_offer} calendar "
-               f"days away). The requested card start date ({opt_dates['start_date']}) does not block "
-               f"this offer, so approval timing is what matters.")
+               f"days away). {card_start_text}")
 
     # Normal processing: only from processing_times.json, labeled as an ESTIMATE,
     # worded as a percentile, never as "will be approved by".
@@ -823,6 +910,7 @@ def get_status(profile, on_date=None, rules=None, processing_times=None):
     stem_eligibility = get_stem_eligibility(profile, rule_book)
     filing_windows = get_filing_windows(profile, on_date, opt_dates, stem_eligibility, rule_book)
     processing_estimate = get_normal_processing_estimate(profile, processing_times)
+    filing_plan = get_filing_plan(profile, on_date, filing_windows, processing_times, rule_book)
     risks = get_risks(profile, on_date, opt_dates, unemployment, filing_windows,
                       processing_estimate, rule_book)
 
@@ -832,6 +920,7 @@ def get_status(profile, on_date=None, rules=None, processing_times=None):
         "unemployment": unemployment,
         "stem_extension": stem_eligibility,
         "filing_windows": filing_windows,
+        "filing_plan": filing_plan,
         "risks": risks,
         "unverified_rules_used": rule_book.unverified_rules_used(),
     })
