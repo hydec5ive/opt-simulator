@@ -17,6 +17,8 @@ support in the engine and comparator. Run it with:  python test_custom_profile.p
   J. Unemployment runs to the later of the job start and the approval/guarantee date:
      paying for premium with the offer date unchanged counts the same days as moving the
      start to the guarantee date, and waiting counts to the ESTIMATE.
+  K. Form guards: days used already over the limit, an offer before the OPT start, and an
+     accepted offer with no job start each give a clear "can't be evaluated" or form message.
 None of the checks modifies any file.
 """
 
@@ -25,7 +27,7 @@ import re
 from datetime import date
 
 from comparator import compare_scenarios
-from custom_profile import build_profile, pick_scenarios, what_if_unknowns
+from custom_profile import build_profile, check_answers, pick_scenarios, what_if_unknowns
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
 
 CHECK_DATE = load_demo_check_date()
@@ -212,6 +214,30 @@ def check_count_to_work_start(rules, processing_times):
     report("J: unemployment counted to the day work can start", lines, passed)
 
 
+def check_guards(rules, processing_times):
+    """K: inputs that used to give a misleading result now name the problem."""
+    over = build_profile(student(application_status="approved", application_filed_date="2026-03-01",
+                                 opt_approved_start_date="2026-06-01", opt_approved_end_date="2027-05-31",
+                                 employment_status="unemployed", unemployment_days_used=95,
+                                 unemployment_days_as_of="2026-12-01"), CHECK_DATE)
+    over_results = compare_scenarios(over, over["scenarios_to_test"], CHECK_DATE, rules, processing_times)["scenarios"]
+    early = build_profile(student(application_status="pending", application_filed_date="2026-10-01",
+                                  opt_requested_start_date="2027-02-01", offer_start_date="2027-01-10"), CHECK_DATE)
+    early_results = {r["scenario"]: r for r in compare_scenarios(early, early["scenarios_to_test"], CHECK_DATE,
+                                                                 rules, processing_times)["scenarios"]}
+    no_start = check_answers(student(application_status="pending", application_filed_date="2026-10-01",
+                                     offer_start_date=None))
+    lines = [f"95 days used: {[r['evaluable'] for r in over_results]}",
+             f"Offer before OPT start: { {k: r['evaluable'] for k, r in early_results.items()} }",
+             f"Accepted offer, no job start: {no_start}"]
+    passed = (not any(r["evaluable"] for r in over_results)
+              and not early_results["pay_premium_processing"]["evaluable"]
+              and not early_results["premium_plus_short_delay"]["evaluable"]
+              and early_results["negotiate_later_start"]["evaluable"]
+              and any("Job start date is required" in problem for problem in no_start))
+    report("K: form guards", lines, passed)
+
+
 if __name__ == "__main__":
     rules = load_rules()
     processing_times = load_processing_times()
@@ -226,4 +252,5 @@ if __name__ == "__main__":
     check_missing_start_date(rules, processing_times)
     check_wording(rules, processing_times)
     check_count_to_work_start(rules, processing_times)
+    check_guards(rules, processing_times)
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

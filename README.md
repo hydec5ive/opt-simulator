@@ -36,7 +36,9 @@ internet at startup.
 ## Enter your own situation
 
 At the top of the page, choose **My own situation** instead of a demo
-student. The form asks only what applies: someone who hasn't filed never
+student. The first question is whether the student is on an F-1 visa; the
+tool covers F-1 OPT only, so anyone else is pointed to an immigration
+advisor and the form stops. The form asks only what applies: someone who hasn't filed never
 sees card dates, and only someone choosing between offers sees offer rows.
 Nothing entered is saved or sent anywhere.
 
@@ -70,6 +72,12 @@ it. The engine and comparator are the same ones the demo students use.
 | `.streamlit/config.toml` | The page theme: colors, with status colors kept for meaning only, and fonts (system fonts only, nothing downloaded) |
 | `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py` | Run these to check the logic without the UI |
 | `README_DATA.md` | How to look up and update the processing time |
+
+With **Show sources and verification** on, every source carries a tag:
+**Rule** for anything read from `rules.json` or computed from it, and
+**Person** for anything a person entered or decided (profile answers, the
+processing time in `processing_times.json`, and the warning thresholds,
+which are our product decisions). No model makes any decision.
 
 ## What it deliberately will not do
 

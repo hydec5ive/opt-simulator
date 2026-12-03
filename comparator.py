@@ -316,6 +316,20 @@ def check_pending_offer_data(profile, status):
     return missing + missing_opt_dates(status)
 
 
+def offer_before_card_start(profile, status):
+    """Guard for the premium scenarios: an offer before the OPT start date can't be compared with the guarantee date.
+
+    Work can't begin before the card's start date either, so "days late" against the
+    guarantee date alone would understate the wait. Returns the missing item, or [].
+    """
+    offer_start = parse_date(profile.get("offer_start_date"))
+    card_start = status["opt"]["start_date"]
+    if offer_start and card_start and offer_start < card_start:
+        return [f"an offer start on or after the OPT start date (the offer starts {offer_start}, before "
+                f"{card_start}, and work can't begin before the card's start date)"]
+    return []
+
+
 def premium_deadline(profile, status, rule_book):
     """Return the premium processing guarantee date (BUSINESS days), or a list of what's missing."""
     if profile["opt_type"] == "stem_extension":
@@ -403,6 +417,7 @@ def scenario_pay_premium_processing(profile, status, rule_book):
     """Premium processing requested on the check date; job start stays on the offer date."""
     result = new_result("pay_premium_processing")
     missing = check_pending_offer_data(profile, status)
+    missing = missing or offer_before_card_start(profile, status)
     premium, premium_missing = (None, []) if missing else premium_deadline(profile, status, rule_book)
     if missing or premium_missing:
         return cannot_evaluate(result, missing + premium_missing)
@@ -596,6 +611,7 @@ def scenario_premium_plus_short_delay(profile, status, rule_book):
     """Premium processing on the check date, and the job start moved to the premium guarantee date."""
     result = new_result("premium_plus_short_delay")
     missing = check_pending_offer_data(profile, status)
+    missing = missing or offer_before_card_start(profile, status)
     premium, premium_missing = (None, []) if missing else premium_deadline(profile, status, rule_book)
     if missing or premium_missing:
         return cannot_evaluate(result, missing + premium_missing)
@@ -640,6 +656,11 @@ def check_unemployed_data(profile, status):
         missing.append("an active OPT period with the unemployment clock running")
     if profile.get("unemployment_days_as_of") is None:
         missing.append("profile field unemployment_days_as_of")
+    unemployment = status["unemployment"]
+    if unemployment["unemployment_days_used"] > unemployment["unemployment_days_limit"]:
+        # Guard: these scenarios are about staying within the limit, which has already passed.
+        missing.append(f"unemployment days left (the {unemployment['unemployment_days_used']} days used are "
+                       f"already over the {unemployment['unemployment_days_limit']}-day limit)")
     return missing
 
 

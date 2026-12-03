@@ -139,6 +139,8 @@ def check_answers(answers):
             problems.append("Both card dates (start and end) are required for an approved application.")
         elif end <= start:
             problems.append("The card end date has to be after the card start date.")
+    if answers.get("employment_status") == "offer_accepted" and not answers.get("offer_start_date"):
+        problems.append("Job start date is required when you've accepted an offer.")
     if answers.get("employment_status") == "deciding":
         named = [offer for offer in answers.get("competing_offers", []) if offer.get("employer")]
         if not named:
@@ -159,7 +161,9 @@ def unknown_answers(profile):
         unknowns.append(("stem_designated", "Is the degree STEM-designated?",
                          lambda copy_, value: copy_.__setitem__("stem_designated", value)))
     if profile.get("current_employer") and profile.get("employer_everify") is None:
-        unknowns.append(("employer_everify", f"Is {profile['current_employer']} enrolled in E-Verify?",
+        employer = profile["current_employer"]
+        employer = "your employer" if employer == "Your employer" else employer  # the blank-name default
+        unknowns.append(("employer_everify", f"Is {employer} enrolled in E-Verify?",
                          lambda copy_, value: copy_.__setitem__("employer_everify", value)))
     for index, offer in enumerate(profile.get("competing_offers", [])):
         if offer.get("everify") is None:

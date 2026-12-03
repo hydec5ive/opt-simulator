@@ -121,14 +121,30 @@ def number_sources(rule_paths=(), other_source=None):
     return sources or None
 
 
+# Who decides each number (shown with every source while sources are on).
+RULE_TAG = ":blue-badge[Rule]"      # read from rules.json (a government source) or computed from it
+PERSON_TAG = ":gray-badge[Person]"  # entered or decided by a person: profile answers, the processing
+                                    # time in processing_times.json, and our product decisions
+
+
+def is_person_decision(path):
+    """rules.json fields that are our product decisions rather than government rules."""
+    return path.split(".")[0] == "warning_thresholds" or rule_status(path) == "PRODUCT DECISION"
+
+
 def source_line(rule_paths=(), other_source=None):
-    """The visible 'source: ...' line with its verification badge (shown only when sources are on)."""
-    if rule_paths:
-        statuses = [rule_status(path) for path in rule_paths]
-        return f"{verification_badge(statuses)} source: {safe_markdown(', '.join(rule_paths))}"
+    """The visible 'source: ...' line with its tags and verification badge (shown only when sources are on)."""
+    parts = []
+    government = [path for path in rule_paths if not is_person_decision(path)]
+    decided = [path for path in rule_paths if is_person_decision(path)]
+    if government:
+        statuses = [rule_status(path) for path in government]
+        parts.append(f"{RULE_TAG} {verification_badge(statuses)} source: {safe_markdown(', '.join(government))}")
+    if decided:
+        parts.append(f"{PERSON_TAG} source: {safe_markdown(', '.join(decided))}")
     if other_source:
-        return f"source: {safe_markdown(other_source)}"
-    return ""
+        parts.append(f"{PERSON_TAG} source: {safe_markdown(other_source)}")
+    return " · ".join(parts)
 
 
 def source_caption(text):
@@ -181,6 +197,9 @@ show_disclaimer()
 show_sources = st.toggle("Show sources and verification", value=False)
 if not show_sources:
     st.caption("Turn this on to see where each number comes from.")
+else:
+    st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team. "
+               f"No model makes any decision.")
 
 # ---------------------------------------------------------------------------
 # Section 1: Who are you?
@@ -204,8 +223,20 @@ def yes_no_unsure(label, key, help_text=None):
     return YES_NO_UNSURE[choice]
 
 
+F1_ONLY_MESSAGE = ("This tool only covers OPT for F-1 students. For other visa types, speak with an "
+                   "immigration advisor.")
+
+
 def custom_answers(check_date):
     """The form for a student's own situation. Fields appear only when they apply."""
+    # The tool covers F-1 OPT only: anyone else stops here, before the rest of the form.
+    visa = st.radio("Are you on an F-1 student visa?", ["Yes", "No"], index=None, horizontal=True, key="c_f1")
+    if visa is None:
+        st.caption("Answer this first. The rest of the form appears after it.")
+        st.stop()
+    if visa == "No":
+        st.info(F1_ONLY_MESSAGE, icon="ℹ️")
+        st.stop()
     answers = {}
     degree_col, application_col, employment_col = st.columns(3, border=True)
 
@@ -360,13 +391,24 @@ with st.container(border=True):
         for offer in profile.get("competing_offers", []):
             st.write(f"Offer: {offer['employer']} (E-Verify: {yes_no_text(offer.get('everify'))}), "
                      f"starts {offer['start_date'] or 'not entered'}")
-    source_caption(f"source: {profile_source}")
+    source_caption(f"{PERSON_TAG} source: {profile_source}")
 
 # ---------------------------------------------------------------------------
 # Section 2: Where you stand today
 # ---------------------------------------------------------------------------
 
 status = get_status(profile, check_date, rules, processing_times)
+
+# Guard: a pending application whose requested OPT period has already passed. The
+# engine's dates assume approval by the requested start, so "your OPT ended" would
+# be wrong here; nothing past this point can be worked out.
+if (not status["unhandled_case"] and profile["application_status"] == "pending"
+        and status["opt"]["expiry_date"] and status["opt"]["expiry_date"] < check_date):
+    status["unhandled_case"] = True
+    status["message"] = (f"Your application is still pending, but the OPT period you requested "
+                         f"({status['opt']['start_date']} to {status['opt']['expiry_date']}) has already passed. "
+                         f"This tool can't work out what happens next. Please speak with your DSO.")
+    status["unhandled_reasons"] = []
 
 
 def one_line(message, minimum_characters=40):
@@ -457,6 +499,9 @@ def risk_headline(risk):
     if kind == "opt_expiring":
         return f"Your OPT ends in {plural(facts['days'], 'day')} ({facts['expiry_date']})."
     if kind == "opt_expired":
+        if facts["grace_end"] < check_date:
+            return (f"Your OPT ended on {facts['expiry_date']}, and the grace period ended on {facts['grace_end']}. "
+                    f"This tool doesn't model what happens after that. Please speak with your DSO.")
         return f"Your OPT ended on {facts['expiry_date']}. The grace period ends {facts['grace_end']}."
     return one_line(risk["message"])
 
@@ -494,7 +539,8 @@ else:
         with st.expander(f"Background notes ({len(background)})"):
             for risk in background:
                 show_risk(risk)
-    source_caption("Warning levels use warning_thresholds in rules.json (product decisions, not government rules).")
+    source_caption(f"{PERSON_TAG} Warning levels use warning_thresholds in rules.json (product decisions, "
+                   f"not government rules).")
 
 # ---------------------------------------------------------------------------
 # Section 3: Your options, side by side
@@ -634,7 +680,8 @@ def cell_costs(costs):
 def cell_source_line(item):
     """The visible source line for a cell (sources toggle on)."""
     if "cost_statuses" in item:
-        return f"{verification_badge(item['cost_statuses'])} source: {safe_markdown(item['other'])}"
+        tag = RULE_TAG if item["other"].startswith("rules.json") else PERSON_TAG
+        return f"{tag} {verification_badge(item['cost_statuses'])} source: {safe_markdown(item['other'])}"
     return source_line(item["paths"], item["other"])
 
 
@@ -682,7 +729,9 @@ def verdict(result, row_keys):
         first = min((event for event in result["events"] if event["status"] == "violation"),
                     key=lambda event: event["date"])
         return f"VIOLATION: {first['label'][0].upper() + first['label'][1:].lower()}"
-    for key in row_keys:
+    # The matrix's own rows first; then the other figures, if none of those rows can be described.
+    fallback = [key for key in ("vs_offer", "unemployment", "months", "estimate") if key not in row_keys]
+    for key in list(row_keys) + fallback:
         if key == "vs_offer" and figures["days_vs_offer_start"] is not None:
             days = figures["days_vs_offer_start"]
             moved = "moved" in figures["days_vs_offer_start_date"]
@@ -717,6 +766,8 @@ def show_details(result):
     for cost in result["costs"]:
         amount = f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing"
         badge = verification_badge([cost["verification_status"] or "UNKNOWN"])
+        if show_sources:
+            badge = (RULE_TAG if cost["source"].startswith("rules.json") else PERSON_TAG) + " " + badge
         st.markdown(f"{amount} · {safe_markdown(cost['item'])} · _{cost['timing']}_ {badge}",
                     help=f"{cost['source']} ({cost['verification_status']})")
     for note in result["notes"]:
@@ -770,7 +821,7 @@ if what_if and scenario_names:
                "The section above shows each answer.")
 
 if status["unhandled_case"]:
-    st.error(safe_markdown(status["message"]), icon="🛑")
+    st.caption("No comparisons: see the message in section 2.")
 elif scenario_names:
     limit_date = status["unemployment"]["limit_reached_on_if_still_unemployed"]
     st.caption(LEGEND)
@@ -880,7 +931,11 @@ elif scenario_names:
             with column, st.expander("Timeline, costs, notes"):
                 show_details(result)
 else:
-    st.write("None of the comparison scenarios in this tool match this situation. The status above still applies.")
+    if not_shown:
+        st.write("None of the comparisons can be worked out from what you entered. \"Not shown, and why\" "
+                 "below names what's missing. The status above still applies.")
+    else:
+        st.write("None of the comparison scenarios in this tool match this situation. The status above still applies.")
 
 if not_shown:
     with st.expander(f"Not shown, and why ({len(not_shown)})"):
@@ -930,7 +985,7 @@ with st.expander("Your dates and details", expanded=False):
             center_status = estimate.get("verification_status") or "not entered"
             badge = verification_badge([center_status]) if estimate["available"] else ":orange-badge[not entered]"
             st.info(safe_markdown(estimate["message"]), icon="📅")
-            source_caption(f"{badge} source: processing_times.json (looked up {looked_up or 'not recorded'}, "
+            source_caption(f"{PERSON_TAG} {badge} source: processing_times.json (looked up {looked_up or 'not recorded'}, "
                            f"by {processing_times.get('looked_up_by') if processing_times else 'n/a'})")
 
         # --- Unemployment ---
