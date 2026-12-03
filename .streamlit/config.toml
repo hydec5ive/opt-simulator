@@ -1,0 +1,34 @@
+# OPT Timeline Simulator theme: "court docket".
+# Ink on white, ruled lines, one calm accent (Docket). Status colors are kept
+# for meaning only (violation, urgent, warning, ok). No downloaded fonts: the
+# headings use a system serif stack, the body Streamlit's built-in sans.
+
+[theme]
+base = "light"
+primaryColor = "#34418F"              # Docket
+backgroundColor = "#FFFFFF"           # Paper
+secondaryBackgroundColor = "#EEF1F5"  # Ledger
+textColor = "#1B2433"                 # Ink
+linkColor = "#34418F"
+borderColor = "#D3D8E0"               # Rule
+baseRadius = "small"
+font = "sans-serif"
+headingFont = '"Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, "Times New Roman", serif'
+headingFontWeights = 600
+
+# Status colors (text on its own tint passes WCAG AA).
+redColor = "#A3161A"                  # violation
+redTextColor = "#A3161A"
+redBackgroundColor = "#FBE9E9"
+orangeColor = "#B9470B"               # urgent
+orangeTextColor = "#B9470B"
+orangeBackgroundColor = "#FCEBDD"
+yellowColor = "#B7791F"               # warning
+yellowTextColor = "#8A6100"
+yellowBackgroundColor = "#FBF1D3"
+greenColor = "#2C6E49"                # ok
+greenTextColor = "#2C6E49"
+greenBackgroundColor = "#E5F2EA"
+blueColor = "#34418F"                 # info uses the accent, not a fifth status color
+blueTextColor = "#34418F"
+blueBackgroundColor = "#ECEEF7"

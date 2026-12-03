@@ -8,12 +8,11 @@ One page, top to bottom:
   1. Who are you?            pick a demo profile, or enter your own situation
                              (custom_profile.py builds the profile), and a check date
   2. Where you stand today   one headline sentence, then every risk
-  3. Your options            each scenario side by side
+  3. Your options            a matrix: options as columns, a timeline bar and
+                             outcome for each, then only the figures that differ
+                             as rows; each option's full details behind a click
   Your dates and details     the engine's dates, unemployment days, STEM
                              eligibility and filing windows (collapsed)
-  2. Where you stand today   the engine's status and risks (collapsed; VIOLATION
-                             and URGENT risks always shown above it)
-  3. Your options            each scenario side by side, in profile order
 
 Ground rules this page follows
 ------------------------------
@@ -27,13 +26,42 @@ Ground rules this page follows
 - Offline: it reads local files only. Nothing is saved or written to disk.
 """
 
+import zlib
+
 import streamlit as st
 
 from comparator import SCENARIO_TITLES, compare_scenarios
 from custom_profile import build_profile, check_answers, what_if_unknowns
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
+from timeline_bar import LEGEND, bar_range, bar_svg, has_violation, range_size
 
 st.set_page_config(page_title="OPT Timeline Simulator", layout="wide")
+
+# Colors and fonts come from .streamlit/config.toml. CSS only for what the theme
+# can't do: tabular figures, the ruled comparison matrix, and two status rules.
+PAGE_CSS = """
+<style>
+.stApp { font-variant-numeric: tabular-nums; }
+.st-key-matrix { gap: 0 !important; }
+.st-key-mhead { background: #EEF1F5; border-top: 2px solid #1B2433; padding: 0.55rem 0.4rem 0.1rem; }
+.st-key-mbar, .st-key-moutcome, .st-key-minputs, [class*="st-key-mrow-"] {
+    border-top: 1px solid #D3D8E0; padding: 0.5rem 0.4rem 0.55rem; }
+[class*="st-key-mrow-a-"] { background: #F7F8FA; }
+.st-key-mdetails { border-top: 2px solid #1B2433; padding: 0.6rem 0.4rem 0; }
+[class*="st-key-vsum-"] { border-left: 3px solid #A3161A; padding-left: 0.6rem; }
+[class*="st-key-headline-"] [data-testid="stAlertContainer"] { border-left: 5px solid currentColor; }
+/* URGENT gets its own orange box; Streamlit's st.warning alone is the WARNING yellow. */
+.st-key-headline-urgent [data-testid="stAlertContainer"], [class*="st-key-urgent-"] [data-testid="stAlertContainer"] {
+    background-color: #FCEBDD; color: #B9470B; }
+.st-key-headline-urgent [data-testid="stAlertContainer"] *, [class*="st-key-urgent-"] [data-testid="stAlertContainer"] * {
+    color: #B9470B; }
+.st-key-matrix [data-testid="stColumn"] [data-testid="stVerticalBlock"] { gap: 0.2rem; }
+.st-key-matrix [data-testid="stCaptionContainer"] { margin-bottom: 0 !important; }
+.st-key-matrix [data-testid="stCaptionContainer"] p { margin-bottom: 0; line-height: 1.35; }
+svg.opt-bar { display: block; max-width: 100%; }
+</style>
+"""
+st.html(PAGE_CSS)
 
 # ---------------------------------------------------------------------------
 # Load the local data files (read only)
@@ -357,7 +385,8 @@ def show_risk(risk):
     elif risk["level"] == "URGENT":
         # One line on the page; the full text sits behind a "Details" popover.
         short_message = one_line(message)
-        st.warning(f":orange-badge[URGENT] {short_message}", icon="🟠")
+        with st.container(key=f"urgent-{zlib.crc32(message.encode())}"):
+            st.warning(f":orange-badge[URGENT] {short_message}", icon="🟠")
         if short_message != message:
             with st.popover("Details"):
                 st.markdown(message)
@@ -446,7 +475,8 @@ st.header("2. Where you stand today")
 level, headline_text = headline(status)
 headline_box = {"VIOLATION": st.error, "URGENT": st.warning, "WARNING": st.warning}.get(level, st.success)
 headline_icon = {"VIOLATION": "🛑", "URGENT": "🟠", "WARNING": "⚠️"}.get(level, "✅")
-headline_box(f"#### {safe_markdown(headline_text)}", icon=headline_icon)
+with st.container(key=f"headline-{level.lower()}"):
+    headline_box(f"#### {safe_markdown(headline_text)}", icon=headline_icon)
 
 if status["unhandled_case"]:
     for reason in status["unhandled_reasons"]:
@@ -462,22 +492,10 @@ else:
 
 st.header("3. Your options, side by side")
 st.caption("Scenarios appear in the order listed in the profile. Each one describes an outcome; "
-           "none is ranked. Hover an event for how its date was worked out.")
+           "none is ranked. Rows show only the figures that differ between options; each option's details "
+           "hold the rest. Hover a figure for its source.")
 
 scenario_names = profile.get("scenarios_to_test", [])
-
-
-def headline_kind(results):
-    """Pick the headline figure for this profile: the first key figure its scenarios actually have."""
-    # Order: days relative to the offer start (Arjun), unemployment days (Sofia), months (Daniel).
-    figures = [result["key_figures"] for result in results if result["evaluable"]]
-    if figures and all(f["days_vs_offer_start"] is not None for f in figures):
-        return "days_vs_offer_start"
-    if figures and all(f["estimated_approval_date"] is not None for f in figures):
-        return "estimated_approval"  # filing-date scenarios with no job start to compare
-    if figures and all(f["unemployment_days_used"] is not None for f in figures):
-        return "unemployment_days"
-    return "months"
 
 
 def month_rule_paths(result):
@@ -488,38 +506,160 @@ def month_rule_paths(result):
     return paths
 
 
-def show_headline(kind, result):
-    """Show the one figure that differs between scenarios, with its source."""
-    if not result["evaluable"]:
-        st.metric("Headline", "n/a")
-        return
+UNEMPLOYMENT_LIMIT_PATH = ("stem_extension.total_unemployment_days_limit" if profile["opt_type"] == "stem_extension"
+                           else "initial_opt.unemployment_days_limit")
+INITIAL_WINDOW_PATHS = ["initial_opt.filing_window_days_before_program_end",
+                        "initial_opt.filing_window_days_after_program_end"]
+ESTIMATE_SOURCE = "processing_times.json (normal processing ESTIMATE)"
+MATRIX_COLUMNS = (1.25, 2)  # label column, then each option column
+
+
+def offer_comparison_source(result):
+    """Where the date compared with the offer start comes from (same split the headline figure used)."""
+    compared = result["key_figures"]["days_vs_offer_start_date"]
+    if "premium" in compared:
+        return ["premium_processing.guarantee_business_days", "federal_holidays"], None
+    if "ESTIMATE" in compared or result["scenario"] == "negotiate_later_start":
+        return [], ESTIMATE_SOURCE
+    return [], profile_source
+
+
+def cell(text, rule_paths=(), other_source=None, note=None, violation=False):
+    """One matrix cell: the figure, its source, an optional note under it, and whether it breaks a limit."""
+    return {"text": text, "paths": tuple(rule_paths), "other": other_source, "note": note, "violation": violation}
+
+
+def cell_filing_date(result):
+    filing_date = result["key_figures"]["filing_date"]
+    return cell(str(filing_date), INITIAL_WINDOW_PATHS) if filing_date else None
+
+
+def cell_work_start(result):
     figures = result["key_figures"]
-    if kind == "days_vs_offer_start":
-        days = figures["days_vs_offer_start"]
-        value = (f"{days} days after" if days > 0 else
-                 "on the offer start" if days == 0 else f"{-days} days before")
-        compared = figures["days_vs_offer_start_date"]
-        job_start = figures.get("compared_job_start") or profile.get("offer_start_date")
-        label = f"vs. job start ({job_start})"  # short, so it isn't cut off
-        st.caption(f"Compares: {safe_markdown(compared)}")
-        if "premium" in compared:
-            show_number(label, value, ["premium_processing.guarantee_business_days", "federal_holidays"])
-        elif "ESTIMATE" in compared or result["scenario"] == "negotiate_later_start":
-            show_number(label, value, other_source="processing_times.json (normal processing ESTIMATE)")
-        else:
-            show_number(label, value, other_source=profile_source)
-    elif kind == "estimated_approval":
-        st.caption(f"Filed {figures['filing_date']}")
-        show_number("Normal processing ESTIMATE", figures["estimated_approval_date"],
-                    other_source="processing_times.json (normal processing ESTIMATE)")
-    elif kind == "unemployment_days":
-        limit_path = ("stem_extension.total_unemployment_days_limit" if profile["opt_type"] == "stem_extension"
-                      else "initial_opt.unemployment_days_limit")
-        show_number("Unemployment days used",
-                    f"{figures['unemployment_days_used']} of {figures['unemployment_days_limit']}",
-                    [limit_path], other_source=f"days used from {profile_source}, projected in calendar days")
+    if figures["work_start_date"] is None:
+        return None
+    paths, other = offer_comparison_source(result)
+    return cell(str(figures["work_start_date"]), paths, other, note=figures["days_vs_offer_start_date"])
+
+
+def cell_vs_offer(result):
+    figures = result["key_figures"]
+    days = figures["days_vs_offer_start"]
+    if days is None:
+        return None
+    text = f"{days} days after" if days > 0 else "on the offer start" if days == 0 else f"{-days} days before"
+    job_start = figures.get("compared_job_start") or profile.get("offer_start_date")
+    paths, other = offer_comparison_source(result)
+    return cell(text, paths, other, note=f"vs. job start {job_start}")
+
+
+def cell_estimate(result):
+    estimate = result["key_figures"]["estimated_approval_date"]
+    return cell(str(estimate), other_source=ESTIMATE_SOURCE) if estimate else None
+
+
+def cell_job_start(result, options):
+    job_start = result["key_figures"]["job_start_date"]
+    if job_start is None:
+        return None
+    default_start = status["unemployment"]["limit_reached_on_if_still_unemployed"]
+    if (result["scenario"] == "take_any_qualifying_employment" and options.get("job_start_date")
+            and options["job_start_date"] != str(default_start)):
+        return cell(str(job_start), other_source="the date entered above")
+    if result["scenario"] in ("find_job_within_20_days", "take_any_qualifying_employment"):
+        return cell(str(job_start), [UNEMPLOYMENT_LIMIT_PATH],
+                    f"days used from {profile_source}, projected in calendar days",
+                    note="latest day the remaining unemployment days allow")
+    return cell(str(job_start), other_source=profile_source)
+
+
+def cell_unemployment(result):
+    figures = result["key_figures"]
+    used, limit = figures["unemployment_days_used"], figures["unemployment_days_limit"]
+    if used is None:
+        return None
+    return cell(f"{used} of {limit}", [UNEMPLOYMENT_LIMIT_PATH],
+                f"days used from {profile_source}, projected in calendar days", violation=used > limit)
+
+
+def cell_months(result):
+    return cell(str(result["total_authorized_months"]), month_rule_paths(result))
+
+
+def cost_key(cost):
+    return cost["item"], cost["amount_usd"]
+
+
+def extra_costs(results):
+    """The itemized costs that not every option has (the rest are the same for all, and stay in the details)."""
+    shared = set.intersection(*[{cost_key(cost) for cost in result["costs"]} for result in results])
+    return {result["scenario"]: [cost for cost in result["costs"] if cost_key(cost) not in shared]
+            for result in results}
+
+
+def cell_costs(costs):
+    """Differing cost lines, one per line and never summed."""
+    if not costs:
+        return cell("none")
+    lines = [(f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing")
+             + f" {safe_markdown(cost['item'])}" for cost in costs]
+    sources = " · ".join(f"{cost['source']} ({cost['verification_status']})" for cost in costs)
+    return {"text": "  \n".join(lines), "paths": (), "other": sources, "note": costs[0]["timing"],
+            "violation": False, "cost_statuses": [cost["verification_status"] or "UNKNOWN" for cost in costs],
+            "markdown": True}
+
+
+def cell_source_line(item):
+    """The visible source line for a cell (sources toggle on)."""
+    if "cost_statuses" in item:
+        return f"{verification_badge(item['cost_statuses'])} source: {safe_markdown(item['other'])}"
+    return source_line(item["paths"], item["other"])
+
+
+def matrix_row(key, label, label_note=None):
+    """One ruled matrix row: a label column and one column per option."""
+    holder = st.container(key=key)
+    with holder:
+        columns = st.columns([MATRIX_COLUMNS[0]] + [MATRIX_COLUMNS[1]] * len(scenario_names), gap="small")
+    with columns[0]:
+        if label:
+            st.markdown(f"**{label}**")
+        if label_note:
+            st.caption(label_note)
+    return columns
+
+
+def show_cell(item):
+    """A matrix cell: value (source on hover), note, and, with sources on, the source line."""
+    if item is None:
+        st.markdown("–", help="Not worked out in this scenario.")
+        return
+    text = item["text"] if item.get("markdown") else safe_markdown(item["text"])
+    if item["violation"]:
+        text = f":red[**✕ {text}**]"
     else:
-        show_number("Total authorized months", result["total_authorized_months"], month_rule_paths(result))
+        text = f"**{text}**"
+    st.markdown(text, help=number_sources(item["paths"], item["other"]))
+    if item["note"]:
+        st.caption(safe_markdown(item["note"]))
+
+
+def show_details(result):
+    """Everything about one option that isn't in the matrix: dated events, months, costs, notes."""
+    st.markdown("**Timeline**")
+    for event in result["events"]:
+        st.markdown(f"{event['date']} {STATUS_BADGES[event['status']]} {safe_markdown(event['label'])}",
+                    help=event["detail"] or None)
+    show_number("Total authorized months", result["total_authorized_months"], month_rule_paths(result))
+    st.caption(safe_markdown(result["months_explanation"]))
+    st.markdown("**Costs (itemized)**")
+    for cost in result["costs"]:
+        amount = f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing"
+        badge = verification_badge([cost["verification_status"] or "UNKNOWN"])
+        st.markdown(f"{amount} · {safe_markdown(cost['item'])} · _{cost['timing']}_ {badge}",
+                    help=f"{cost['source']} ({cost['verification_status']})")
+    for note in result["notes"]:
+        st.caption(safe_markdown(note))
 
 
 def eligibility_text(eligible):
@@ -565,86 +705,116 @@ runs_under_some_answer = {result["scenario"] for comparison in what_if for side 
                           for result in side["scenarios"]}
 
 if what_if and scenario_names:
-    st.caption("The cards below use your answers as entered: a \"not sure\" counts as not confirmed. "
+    st.caption("The options below use your answers as entered: a \"not sure\" counts as not confirmed. "
                "The section above shows each answer.")
 
 if status["unhandled_case"]:
     st.error(safe_markdown(status["message"]), icon="🛑")
 elif scenario_names:
-    columns = st.columns(len(scenario_names), border=True)
+    limit_date = status["unemployment"]["limit_reached_on_if_still_unemployed"]
+    st.caption(LEGEND)
+    with st.container(key="matrix"):
+        # Header: option titles. Then placeholders for the bars and outcomes, filled once results exist.
+        head = matrix_row("mhead", "")
+        for column, scenario_name in zip(head[1:], scenario_names):
+            column.markdown(f"##### {SCENARIO_TITLES.get(scenario_name, scenario_name)}")
+        bar_columns = matrix_row("mbar", "Timeline")
+        range_spot = bar_columns[0].container()
+        bar_spots = [column.container() for column in bar_columns[1:]]
+        outcome_columns = matrix_row("moutcome", "Outcome")
+        outcome_spots = [column.container() for column in outcome_columns[1:]]
 
-    # Pass 1: title, a placeholder for the headline, date inputs, then the result.
-    cards = []
-    for column, scenario_name in zip(columns, scenario_names):
-        with column:
-            st.subheader(SCENARIO_TITLES.get(scenario_name, scenario_name))
-            headline_spot = st.container()  # filled in pass 2, directly under the title
+        # Inputs for scenarios that take dates. Values live only in this browser session.
+        options_by = {name: {} for name in scenario_names}
+        if any(name in ("take_any_qualifying_employment", "switch_employers_later") for name in scenario_names):
+            input_columns = matrix_row("minputs", "Your dates")
+            for column, scenario_name in zip(input_columns[1:], scenario_names):
+                with column:
+                    if scenario_name == "take_any_qualifying_employment":
+                        default_start = status["unemployment"]["limit_reached_on_if_still_unemployed"]
+                        if default_start:
+                            chosen = st.date_input("Job start date", value=default_start, min_value=check_date,
+                                                   key=f"{profile['id']}_job_start",
+                                                   help="Defaults to the latest day the remaining unemployment "
+                                                        "days allow.")
+                            options_by[scenario_name] = {"job_start_date": chosen.isoformat()}
+                    elif scenario_name == "switch_employers_later":
+                        last_day = st.date_input("Last day at the first employer (optional)", value=None,
+                                                 key=f"{profile['id']}_last_day")
+                        new_start = st.date_input("Start at the E-Verify employer (optional)", value=None,
+                                                  key=f"{profile['id']}_new_start")
+                        if last_day and new_start:
+                            if new_start <= last_day:
+                                st.warning("The new start date has to be after the last day at the first employer.")
+                            else:
+                                options_by[scenario_name] = {"last_day_at_first_employer": last_day.isoformat(),
+                                                             "new_employer_start_date": new_start.isoformat()}
 
-            # Inputs for scenarios that take dates. Values live only in this browser session.
-            options = {}
-            if scenario_name == "take_any_qualifying_employment":
-                default_start = status["unemployment"]["limit_reached_on_if_still_unemployed"]
-                if default_start:
-                    chosen = st.date_input("Job start date", value=default_start, min_value=check_date,
-                                           key=f"{profile['id']}_job_start",
-                                           help="Defaults to the latest day the remaining unemployment days allow.")
-                    options = {"job_start_date": chosen.isoformat()}
-            elif scenario_name == "switch_employers_later":
-                last_day = st.date_input("Last day at the first employer (optional)", value=None,
-                                         key=f"{profile['id']}_last_day")
-                new_start = st.date_input("Start at the E-Verify employer (optional)", value=None,
-                                          key=f"{profile['id']}_new_start")
-                if last_day and new_start:
-                    if new_start <= last_day:
-                        st.warning("The new start date has to be after the last day at the first employer.")
-                    else:
-                        options = {"last_day_at_first_employer": last_day.isoformat(),
-                                   "new_employer_start_date": new_start.isoformat()}
+        results = [compare_scenarios(profile, [name], check_date, rules, processing_times,
+                                     scenario_options={name: options_by[name]})["scenarios"][0]
+                   for name in scenario_names]
 
-            result = compare_scenarios(profile, [scenario_name], check_date, rules, processing_times,
-                                       scenario_options={scenario_name: options})["scenarios"][0]
-            cards.append((column, headline_spot, result))
+        # Rows: only the figures that differ between options (the full set is in each option's details).
+        extras = extra_costs(results)
+        candidates = [
+            ("filing", "Filing date", None, cell_filing_date),
+            ("work_start", "When work can start", None, cell_work_start),
+            ("vs_offer", "Compared with the offer start", "calendar days", cell_vs_offer),
+            ("estimate", "Normal processing ESTIMATE", None, cell_estimate),
+            ("job_start", "Job start", None, lambda result: cell_job_start(result, options_by[result["scenario"]])),
+            ("unemployment", "Unemployment days used", "calendar days, of the limit", cell_unemployment),
+            ("months", "Total authorized months", None, cell_months),
+            ("costs", "Extra cost", "itemized, never summed; shared costs are in the details",
+             lambda result: cell_costs(extras[result["scenario"]])),
+        ]
+        rows = [(key, label, note, [make(result) for result in results]) for key, label, note, make in candidates]
 
-    # The headline figure is chosen once for the whole profile, so all cards show the same kind.
-    kind = headline_kind([result for _, _, result in cards])
+        def differs(cells):
+            return any(cells) and len({item["text"] if item else None for item in cells}) > 1
 
-    # Pass 2: headline, summary, timeline, months, costs.
-    for column, headline_spot, result in cards:
-        with headline_spot:
-            show_headline(kind, result)
-        with column:
-            # One-line summary (red box only when the outcome contains a violation).
-            has_violation = any(event["status"] == "violation" for event in result["events"])
-            if not result["evaluable"]:
-                st.warning(safe_markdown(result["summary"]))
-                continue
-            if has_violation:
-                st.error(safe_markdown(result["summary"]))
-            else:
-                st.markdown(f"**{safe_markdown(result['summary'])}**")
-            for item in result["missing_data"]:
-                st.caption(f":orange-badge[missing data] {safe_markdown(item)}")
+        visible = [row for row in rows if differs(row[3])] or [row for row in rows if any(row[3])]
+        if any(row[0] == "work_start" for row in visible):
+            visible = [row for row in visible if row[0] not in ("job_start", "estimate")]  # same dates again
+        show_authorization = any(row[0] == "months" for row in visible)
 
-            # Dated events, in order.
-            st.markdown("**Timeline**")
-            for event in result["events"]:
-                st.markdown(f"`{event['date']}` {STATUS_BADGES[event['status']]} {safe_markdown(event['label'])}",
-                            help=event["detail"] or None)
+        # Bars: one shared date range, so equal lengths mean equal time across options.
+        bar_dates = bar_range(results, profile, limit_date, show_authorization)
+        if bar_dates:
+            with range_spot:
+                st.caption(f"Scale: {range_size(*bar_dates)}, "
+                           f"same for every option here; the scale differs per student.")
+            for index, (spot, result) in enumerate(zip(bar_spots, results)):
+                with spot:
+                    st.markdown(bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid=index),
+                                unsafe_allow_html=True)
 
-            # Total authorized months.
-            show_number("Total authorized months", result["total_authorized_months"], month_rule_paths(result))
-            st.caption(safe_markdown(result["months_explanation"]))
+        for index, (spot, result) in enumerate(zip(outcome_spots, results)):
+            with spot:
+                if has_violation(result):
+                    with st.container(key=f"vsum-{index}"):
+                        st.markdown(safe_markdown(result["summary"]))
+                else:
+                    st.markdown(safe_markdown(result["summary"]))
+                for item in result["missing_data"]:
+                    st.caption(f":orange-badge[missing data] {safe_markdown(item)}")
 
-            # Itemized costs (never summed).
-            st.markdown("**Costs (itemized)**")
-            for cost in result["costs"]:
-                amount = f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing"
-                badge = verification_badge([cost["verification_status"] or "UNKNOWN"])
-                st.markdown(f"{amount} · {safe_markdown(cost['item'])} · _{cost['timing']}_ {badge}",
-                            help=f"{cost['source']} ({cost['verification_status']})")
+        for row_index, (key, label, note, cells) in enumerate(visible):
+            columns = matrix_row(f"mrow-{'a' if row_index % 2 else 'b'}-{key}", label, note)
+            lines = {cell_source_line(item) for item in cells if item}
+            if show_sources and len(lines) == 1:
+                with columns[0]:
+                    st.caption(lines.pop())  # one source for the whole row
+                lines = set()
+            for column, item in zip(columns[1:], cells):
+                with column:
+                    show_cell(item)
+                    if show_sources and lines and item:
+                        st.caption(cell_source_line(item))
 
-            for note in result["notes"]:
-                st.caption(safe_markdown(note))
+        detail_columns = matrix_row("mdetails", "")
+        for column, result in zip(detail_columns[1:], results):
+            with column, st.expander("Timeline, costs, notes"):
+                show_details(result)
 else:
     st.write("None of the comparison scenarios in this tool match this situation. The status above still applies.")
 

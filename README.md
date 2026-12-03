@@ -65,8 +65,10 @@ it. The engine and comparator are the same ones the demo students use.
 | `custom_profile.py` | Turns a student's own answers into a profile, picks the scenarios that fit, and shows what each "not sure" answer changes |
 | `engine.py` | Where a student stands today: dates, unemployment days, eligibility, risks |
 | `comparator.py` | What happens under each scenario, with timelines and itemized costs |
-| `app.py` | The Streamlit interface |
-| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py` | Run these to check the logic without the UI |
+| `timeline_bar.py` | Draws each scenario's short timeline bar (today, job start, approval, and the stretch that overshoots), all on one scale per student |
+| `app.py` | The Streamlit interface. Section 3 is a matrix: options as columns, and only the figures that differ as rows |
+| `.streamlit/config.toml` | The page theme: colors, with status colors kept for meaning only, and fonts (system fonts only, nothing downloaded) |
+| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py` | Run these to check the logic without the UI |
 | `README_DATA.md` | How to look up and update the processing time |
 
 ## What it deliberately will not do

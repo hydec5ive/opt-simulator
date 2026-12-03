@@ -1,0 +1,99 @@
+"""
+Checks for the timeline bars (timeline_bar.py). Run it with:  python test_timeline_bar.py
+
+  A. Every event the comparator returns has a kind (the bars find dates by kind, never by label).
+  B. Arjun: one shared range; the shaded stretch is red where the comparator found a
+     violation, hatched amber where work only starts after the offer, none otherwise.
+  C. Sofia: the stretch after the limit is red and runs to the bar's end; the bars
+     within the limit have none.
+  D. Daniel: months differ, so the end of authorized work is drawn and the range
+     covers it; no stretch, since no outcome overshoots.
+  E. Each bar is one SVG with an aria-label that names its range.
+None of the checks modifies any file.
+"""
+
+from comparator import compare_scenarios
+from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
+from timeline_bar import bar_range, bar_svg, stretch
+
+CHECK_DATE = load_demo_check_date()
+RULES, TIMES = load_rules(), load_processing_times()
+PROFILES = {profile["id"]: profile for profile in load_profiles()}
+RESULTS = []
+
+
+def report(title, lines, passed):
+    print("=" * 78)
+    print(f"CHECK {title}")
+    for line in lines:
+        print(f"   {line}")
+    print(f"   {'PASS' if passed else 'FAIL'}\n")
+    RESULTS.append(passed)
+
+
+def run(profile_id):
+    profile = PROFILES[profile_id]
+    status = get_status(profile, CHECK_DATE, RULES, TIMES)
+    results = compare_scenarios(profile, None, CHECK_DATE, RULES, TIMES)["scenarios"]
+    return profile, status["unemployment"]["limit_reached_on_if_still_unemployed"], results
+
+
+def describe(result, profile, limit_date):
+    shaded = stretch(result, profile, limit_date)
+    if not shaded:
+        return None
+    return ("red" if shaded[2] else "amber", str(shaded[0]), str(shaded[1]) if shaded[1] else "bar end")
+
+
+def check_kinds():
+    missing = [(profile_id, event["label"]) for profile_id in PROFILES for result in run(profile_id)[2]
+               for event in result["events"] if event.get("kind", "other") == "other"]
+    report("A: every event has a kind", [f"Events without a kind: {missing or 'none'}"], not missing)
+
+
+def check_arjun():
+    profile, limit_date, results = run("early_start_date")
+    shades = {result["scenario"]: describe(result, profile, limit_date) for result in results}
+    lines = [f"Range: {bar_range(results, profile, limit_date, False)}"] + [f"{k}: {v}" for k, v in shades.items()]
+    passed = (shades["negotiate_later_start"][0] == "red" and shades["wait_and_risk_offer"][0] == "amber"
+              and shades["pay_premium_processing"][0] == "amber" and shades["premium_plus_short_delay"][0] == "amber")
+    report("B: Arjun's stretches", lines, passed)
+
+
+def check_sofia():
+    profile, limit_date, results = run("unemployment_clock")
+    shades = {result["scenario"]: describe(result, profile, limit_date) for result in results}
+    passed = (shades["find_job_after_limit"] == ("red", "2026-12-22", "bar end")
+              and shades["find_job_within_20_days"] is None and shades["take_any_qualifying_employment"] is None)
+    report("C: Sofia's stretches", [f"{k}: {v}" for k, v in shades.items()], passed)
+
+
+def check_daniel():
+    profile, limit_date, results = run("everify_choice")
+    start, end = bar_range(results, profile, limit_date, True)
+    svgs = [bar_svg(result, profile, (start, end), limit_date, True, index) for index, result in enumerate(results)]
+    passed = (end.year >= 2030 and all("End of authorized work" in svg for svg in svgs)
+              and all(describe(result, profile, limit_date) is None for result in results))
+    report("D: Daniel's authorized time", [f"Range: {start} to {end}"], passed)
+
+
+def check_svg():
+    lines, passed = [], True
+    for profile_id in PROFILES:
+        profile, limit_date, results = run(profile_id)
+        dates = bar_range(results, profile, limit_date, False)
+        for index, result in enumerate(results):
+            svg = bar_svg(result, profile, dates, limit_date, False, index)
+            ok = svg.count("<svg") == 1 and f"{dates[0]} to {dates[1]}" in svg and 'role="img"' in svg
+            passed &= ok
+        lines.append(f"{profile['name']}: {len(results)} bars, range {dates[0]} to {dates[1]}")
+    report("E: one labeled SVG per bar", lines, passed)
+
+
+if __name__ == "__main__":
+    check_kinds()
+    check_arjun()
+    check_sofia()
+    check_daniel()
+    check_svg()
+    print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")
