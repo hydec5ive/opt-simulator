@@ -258,23 +258,24 @@ def show_rule_check():
     verified_on = live_check.review_date(rules)
     verified, total = live_check.verified_count(rules)
     check = live_check.rule_check(verified_on, fetched)
-    since = f"{verified_on} ({verified} of {total} rules)" if verified_on else None
+    since = verified_on
+    checked = f"{verified} of {total} rules checked by a person so far."
     names = live_check.SOURCES
     label = "Live check" if all(fetched[s]["live"] for s in names) else "Last saved check"
     missing = " or ".join(names[s][0] for s in names if not fetched[s]["ok"])
 
     if check["state"] == "green":
-        st.success(f"{label}: no rule changes published since we verified our rules on {since}.", icon=":material/check_circle:")
+        st.success(f"{label}: no rule changes published since we verified our rules on {since}. {checked}",
+                   icon=":material/check_circle:")
     elif check["state"] == "amber":
-        st.warning(f"New rules have been published since we verified ours on {since}. Confirm with your DSO.",
-                   icon=":material/warning:")
+        st.warning(f"New rules have been published since we verified ours on {since}. {checked} "
+                   f"Confirm with your DSO.", icon=":material/warning:")
     elif check["state"] == "unverified":
-        st.info(f"{label}: our rules haven't been verified against official sources yet "
-                f"({verified} of {total} rules verified), so we can't say what's new since. "
-                f"Confirm with your DSO.", icon=":material/info:")
+        st.info(f"{label}: our rules haven't been verified against official sources yet, so we can't say "
+                f"what's new since. {checked} Confirm with your DSO.", icon=":material/info:")
     else:
         st.info(f"Live check incomplete: couldn't reach {missing}, so we can't confirm that nothing was "
-                f"published since we verified our rules on {since}. Confirm with your DSO.", icon=":material/info:")
+                f"published since we verified our rules on {since}. {checked} Confirm with your DSO.", icon=":material/info:")
     if check["proposed_new"]:
         count = len(check["proposed_new"])
         st.caption(f"{count} proposed rule{'s' if count != 1 else ''} published since {verified_on}, "
