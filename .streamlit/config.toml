@@ -12,6 +12,7 @@ textColor = "#1B2433"                 # Ink
 linkColor = "#34418F"
 borderColor = "#D3D8E0"               # Rule
 baseRadius = "small"
+paddingTop = "0.5rem"                 # less empty space above the title (default 6rem)
 font = "sans-serif"
 headingFont = '"Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, "Times New Roman", serif'
 headingFontWeights = 600

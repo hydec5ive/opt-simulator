@@ -71,6 +71,21 @@ PAGE_CSS = """
 svg.opt-bar { display: block; max-width: 100%; }
 [class*="st-key-step-"] { gap: 0.1rem; }
 [class*="st-key-step-"] [data-testid="stCaptionContainer"] { padding-left: 1.55rem; }
+/* Top of page, kept compact so the answer card starts on the first screen. */
+.stApp h1 { padding: 0.25rem 0 0.5rem; }
+.stApp h2 { padding: 0.75rem 0 0.25rem; }
+/* Streamlit pairs a paragraph's 1rem bottom margin with -1rem on its container; zero both together. */
+.st-key-sources-row [data-testid="stCaptionContainer"],
+.st-key-sources-row [data-testid="stCaptionContainer"] p,
+.st-key-check-date-note [data-testid="stCaptionContainer"],
+.st-key-check-date-note [data-testid="stCaptionContainer"] p,
+.st-key-profile-summary [data-testid="stMarkdownContainer"],
+.st-key-profile-summary [data-testid="stMarkdownContainer"] p { margin-bottom: 0; }
+.st-key-check-date-note { margin-top: -0.6rem; }
+.st-key-profile-summary { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.st-key-profile-summary [data-testid="stVerticalBlock"] { gap: 0.15rem; }
+.st-key-profile-summary p { line-height: 1.45; }
+.st-key-disclaimer-top [data-testid="stAlertContainer"] { padding: 0.55rem 1rem; }
 </style>
 """
 st.html(PAGE_CSS)
@@ -194,10 +209,11 @@ def short_description(profile):
     return sentences[1].rstrip(".") if len(sentences) > 1 else profile.get("demonstrates", "")
 
 
-def show_disclaimer():
-    """Show the global disclaimer from rules.json."""
+def show_disclaimer(place):
+    """Show the global disclaimer from rules.json (place: "top" or "bottom", for its style hook)."""
     # [rules.json: disclaimers.global]
-    st.info(safe_markdown(rules["disclaimers"]["global"]), icon="ℹ️")
+    with st.container(key=f"disclaimer-{place}"):
+        st.info(safe_markdown(rules["disclaimers"]["global"]), icon="ℹ️")
 
 
 # ---------------------------------------------------------------------------
@@ -205,13 +221,14 @@ def show_disclaimer():
 # ---------------------------------------------------------------------------
 
 st.title("OPT Timeline Simulator")
-show_disclaimer()
-show_sources = st.toggle("Show sources and verification", value=False)
-if not show_sources:
-    st.caption("Turn this on to see where each number comes from.")
-else:
-    st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
-               f"{LIVE_TAG} fetched from a government API just now. No model makes any decision.")
+show_disclaimer("top")
+with st.container(horizontal=True, wrap=False, vertical_alignment="center", gap="medium", key="sources-row"):
+    show_sources = st.toggle("Show sources and verification", value=False)
+    if not show_sources:
+        st.caption("Turn this on to see where each number comes from.")
+    else:
+        st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
+                   f"{LIVE_TAG} fetched from a government API just now. No model makes any decision.")
 
 
 # ---------------------------------------------------------------------------
@@ -405,14 +422,18 @@ def custom_answers(check_date):
     return answers
 
 
-mode = st.radio("Whose situation?", ["A demo student", "My own situation"], horizontal=True)
-left, right = st.columns([2, 1])
+# One row: whose situation, which student (or the privacy note), and the check date.
+mode_col, left, right = st.columns([2, 6, 2], gap="medium")
+with mode_col:
+    mode = st.radio("Whose situation?", ["A demo student", "My own situation"])
 with right:
     check_date = st.date_input(
         "Check date",
         value=demo_check_date,
         help="Defaults to demo_check_date in profiles.json, so demo results are reproducible.",
     )
+    with st.container(key="check-date-note"):
+        st.caption("The date the tool treats as today.")
 with left:
     if mode == "A demo student":
         # Arjun (profile id early_start_date) is selected by default.
@@ -444,7 +465,7 @@ def yes_no_text(value):
     return {True: "yes", False: "no"}.get(value, "not sure")
 
 
-with st.container(border=True):
+with st.container(border=True, key="profile-summary"):
     degree_col, application_col, employment_col = st.columns(3)
     with degree_col:
         st.markdown("**Degree**")
@@ -1158,4 +1179,4 @@ with st.expander("What this tool does not model"):
     for item in rules["rules_not_modeled"]["items"]:
         st.write(f"- {item}")
     st.caption(safe_markdown(rules["disclaimers"]["unhandled_case"]))
-show_disclaimer()
+show_disclaimer("bottom")
