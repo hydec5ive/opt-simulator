@@ -86,6 +86,12 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-profile-summary [data-testid="stVerticalBlock"] { gap: 0.15rem; }
 .st-key-profile-summary p { line-height: 1.45; }
 .st-key-disclaimer-top [data-testid="stAlertContainer"] { padding: 0.55rem 1rem; }
+/* Live rule check: a quiet status line, not louder than the answer card. */
+.st-key-live-check { gap: 0.4rem; }
+.st-key-live-check [data-testid="stAlertContainer"] { padding: 0.45rem 0.9rem; }
+.st-key-live-check [data-testid="stAlertContainer"] p { font-size: 0.9rem; }
+.st-key-live-check [data-testid="stExpander"] summary { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+.st-key-live-check [data-testid="stExpander"] summary p { font-size: 0.875rem; }
 </style>
 """
 st.html(PAGE_CSS)
@@ -258,17 +264,17 @@ def show_rule_check():
     missing = " or ".join(names[s][0] for s in names if not fetched[s]["ok"])
 
     if check["state"] == "green":
-        st.success(f"{label}: no rule changes published since we verified our rules on {since}.", icon="✅")
+        st.success(f"{label}: no rule changes published since we verified our rules on {since}.", icon=":material/check_circle:")
     elif check["state"] == "amber":
         st.warning(f"New rules have been published since we verified ours on {since}. Confirm with your DSO.",
-                   icon="⚠️")
+                   icon=":material/warning:")
     elif check["state"] == "unverified":
         st.info(f"{label}: our rules haven't been verified against official sources yet "
                 f"({verified} of {total} rules verified), so we can't say what's new since. "
-                f"Confirm with your DSO.", icon="ℹ️")
+                f"Confirm with your DSO.", icon=":material/info:")
     else:
         st.info(f"Live check incomplete: couldn't reach {missing}, so we can't confirm that nothing was "
-                f"published since we verified our rules on {since}. Confirm with your DSO.", icon="ℹ️")
+                f"published since we verified our rules on {since}. Confirm with your DSO.", icon=":material/info:")
     if check["proposed_new"]:
         count = len(check["proposed_new"])
         st.caption(f"{count} proposed rule{'s' if count != 1 else ''} published since {verified_on}, "
@@ -298,7 +304,8 @@ def show_rule_check():
                        f"rules.json _last_reviewed ({safe_markdown(rules.get('_last_reviewed'))}).")
 
 
-show_rule_check()
+with st.container(key="live-check"):
+    show_rule_check()
 
 # ---------------------------------------------------------------------------
 # Section 1: Who are you?
