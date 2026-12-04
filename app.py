@@ -92,6 +92,32 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-live-check [data-testid="stAlertContainer"] p { font-size: 0.9rem; }
 .st-key-live-check [data-testid="stExpander"] summary { padding-top: 0.35rem; padding-bottom: 0.35rem; }
 .st-key-live-check [data-testid="stExpander"] summary p { font-size: 0.875rem; }
+/* The answer card is the one bold element: a Docket rule down the left, a Ledger band behind the answer. */
+[class*="st-key-answer-one"], [class*="st-key-answer-several"], [class*="st-key-answer-no_decision"] {
+    border-left: 4px solid #34418F !important; }
+[class*="st-key-answer-none"], [class*="st-key-answer-cannot_work_out"] { border-left: 4px solid #A3161A !important; }
+/* The band bleeds to the card's edges: its layout wrapper takes the negative margins (card padding is 15px). */
+.st-key-answer-one [data-testid="stLayoutWrapper"]:has(> .st-key-answer-head),
+.st-key-answer-several [data-testid="stLayoutWrapper"]:has(> .st-key-answer-head),
+.st-key-answer-no_decision [data-testid="stLayoutWrapper"]:has(> .st-key-answer-head) {
+    margin: -15px -15px 0.1rem -15px; width: calc(100% + 30px); max-width: none; }
+.st-key-answer-one .st-key-answer-head, .st-key-answer-several .st-key-answer-head,
+.st-key-answer-no_decision .st-key-answer-head {
+    background: #EEF1F5; border-bottom: 1px solid #D3D8E0; padding: 0.85rem 15px 0.75rem; gap: 0.2rem; }
+.st-key-answer-head h4 { font-size: 1.7rem; line-height: 1.25; padding: 0; }
+.st-key-answer-head [data-testid="stMarkdownContainer"], .st-key-answer-head [data-testid="stCaptionContainer"],
+.st-key-answer-head [data-testid="stCaptionContainer"] p { margin-bottom: 0; }
+[class*="st-key-answer-label-"] p { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia,
+    Cambria, "Times New Roman", serif; font-size: 1.1rem; }
+.st-key-answer-label-whynot, .st-key-answer-label-cannot { border-top: 1px solid #D3D8E0; padding-top: 0.6rem; }
+/* No rule when a group label comes straight after the answer line (e.g. the red card's "Can't be checked"). */
+[data-testid="stLayoutWrapper"]:has(> .st-key-answer-head) + [data-testid="stLayoutWrapper"] > [class*="st-key-answer-label-"] {
+    border-top: 0; padding-top: 0; }
+/* Red card: the alert's icon sized to the larger answer line and centered on it. */
+.st-key-answer-head [data-testid="stAlertContainer"] [data-testid="stAlertContentError"] > div > div:has([data-testid="stAlertDynamicIcon"]) {
+    align-self: center; }
+.st-key-answer-head [data-testid="stAlertDynamicIcon"] { font-size: 1.5rem; line-height: 1; margin-right: 0.6rem; }
+.st-key-answer-head [data-testid="stAlertContentError"] [data-testid="stMarkdownContainer"] { width: auto !important; }
 </style>
 """
 st.html(PAGE_CSS)
@@ -1035,12 +1061,13 @@ def plan_item(item, number=None, bold=False):
 def show_plan(plan):
     with st.container(border=True, key=f"answer-{plan['verdict']}"):
         answer = f"#### {safe_markdown(plan['answer'])}"
-        if plan["verdict"] in ("none", "cannot_work_out"):
-            st.error(answer, icon="🛑")
-        else:
-            st.markdown(answer)
-        if plan["answer_step"]:  # identical outcomes: the answer line is this step; its caveats go under it
-            item_notes(plan["answer_step"])
+        with st.container(key="answer-head"):  # the answer line and its caveats (a tinted band, see PAGE_CSS)
+            if plan["verdict"] in ("none", "cannot_work_out"):
+                st.error(answer, icon="🛑")
+            else:
+                st.markdown(answer)
+            if plan["answer_step"]:  # identical outcomes: the answer line is this step; its caveats go under it
+                item_notes(plan["answer_step"])
         if plan["alternatives"]:
             for item in plan["alternatives"]:
                 plan_item(item)
@@ -1049,17 +1076,20 @@ def show_plan(plan):
             st.markdown(f"Your next deadline is {upcoming[0]} ({safe_markdown(upcoming[1])})." if upcoming
                         else "No upcoming deadline can be worked out from the dates entered.")
         if plan["steps"]:
-            st.markdown("**What to do**" if plan["verdict"] == "one" or plan["merged"]
-                        else "**Under any of these options**")
+            with st.container(key="answer-label-steps"):
+                st.markdown("**What to do**" if plan["verdict"] == "one" or plan["merged"]
+                            else "**Under any of these options**")
             for number, item in enumerate(plan["steps"], 1):
                 with st.container(key=f"step-{number}"):
                     plan_item(item, number, bold=True)
         if plan["why_not"]:
-            st.markdown("**Why not the others**")
+            with st.container(key="answer-label-whynot"):
+                st.markdown("**Why not the others**")
             for item in plan["why_not"]:
                 plan_item(item)
         if plan["cannot_check"]:
-            st.markdown("**Can't be checked**")
+            with st.container(key="answer-label-cannot"):
+                st.markdown("**Can't be checked**")
             for item in plan["cannot_check"]:
                 plan_item(item)
         if what_if and plan["verdict"] in ("one", "several", "none"):
