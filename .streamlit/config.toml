@@ -32,3 +32,7 @@ greenBackgroundColor = "#E5F2EA"
 blueColor = "#34418F"                 # info uses the accent, not a fifth status color
 blueTextColor = "#34418F"
 blueBackgroundColor = "#ECEEF7"
+
+[client]
+# Demo build: hide the developer toolbar (Deploy, Clear cache). Viewers keep Rerun, Settings, Print.
+toolbarMode = "viewer"
