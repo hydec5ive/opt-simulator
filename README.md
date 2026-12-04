@@ -43,7 +43,7 @@ everything else works offline.
 The box at the top compares those two queries with the date in
 `rules.json` → `_last_reviewed`, which a person sets after verifying the
 rules (it covers only the entries marked `VERIFIED`; the box shows how
-many, e.g. "7 of 29 rules").
+many, e.g. "8 of 29 rules").
 
 - **Green:** nothing published after that date.
 - **Amber:** a final rule, or an eCFR amendment of 8 CFR 214.2, is dated
@@ -133,8 +133,8 @@ today's date; the live rule check compares against it.
 If a number is wrong, fix it and tell the team. The app recalculates
 automatically, since nothing is hard-coded.
 
-**Current status (2026-12-03):** 7 of 29 rules are verified: the 90- and
-150-day unemployment limits, the 60-day grace period, the I-765 and I-907
-fees, the 30-business-day premium processing guarantee, and the rule that
+**Current status (2026-12-04):** 8 of 29 rules are verified: the 90- and
+150-day unemployment limits, the 60-day grace period, the I-765 (initial
+and STEM extension) and I-907 fees, the 30-business-day premium processing guarantee, and the rule that
 work can't begin before the EAD is approved and its start date arrives. The
 processing time is verified too. Everything else still needs checking.
