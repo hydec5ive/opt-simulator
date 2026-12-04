@@ -7,10 +7,12 @@ Start it with:
 One page, top to bottom:
   1. Who are you?            pick a demo profile, or enter your own situation
                              (custom_profile.py builds the profile), and a check date
-  2. Where you stand today   one headline sentence, then every risk
-  3. Your options            a matrix: options as columns, a timeline bar and
-                             outcome for each, then only the figures that differ
-                             as rows; each option's full details behind a click
+  2. Your answer             the answer card (action_plan.py): which options keep
+                             the student within the rules and what to do; then
+                             where they stand today, with every risk
+  3. All options             collapsed "Compare all options": a matrix with options
+                             as columns, a timeline bar and outcome for each, then
+                             only the figures that differ as rows
   Your dates and details     the engine's dates, unemployment days, STEM
                              eligibility and filing windows (collapsed)
 
@@ -22,7 +24,8 @@ Ground rules this page follows
 - Every number shows its source (hover the small "?" or read the caption).
   Sources and "needs verification" badges show when the "Show sources and
   verification" toggle is on; the hover tooltips carry them either way.
-- It describes outcomes only: no ranking, no picking, no advice words.
+- It picks an option only when the rules leave exactly one (action_plan.py); otherwise it lists
+  the options that keep the student within the rules and picks none. No advice words.
 - Local first: calculations read local files only. The one network use is the live rule
   check (live_check.py): two fixed, read-only government queries that send no student data
   and only raise a flag. Its last result is saved to live_check_cache.json; nothing a
@@ -38,7 +41,8 @@ from comparator import SCENARIO_TITLES, compare_scenarios
 from custom_profile import build_profile, check_answers, what_if_unknowns
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
 import live_check
-from timeline_bar import LEGEND, bar_range, bar_svg, has_violation, range_size
+from action_plan import assess, build_plan
+from timeline_bar import LEGEND, bar_range, bar_svg, range_size
 
 st.set_page_config(page_title="OPT Timeline Simulator", layout="wide")
 
@@ -65,6 +69,8 @@ PAGE_CSS = """
 .st-key-matrix [data-testid="stCaptionContainer"] { margin-bottom: 0 !important; }
 .st-key-matrix [data-testid="stCaptionContainer"] p { margin-bottom: 0; line-height: 1.35; }
 svg.opt-bar { display: block; max-width: 100%; }
+[class*="st-key-step-"] { gap: 0.1rem; }
+[class*="st-key-step-"] [data-testid="stCaptionContainer"] { padding-left: 1.55rem; }
 </style>
 """
 st.html(PAGE_CSS)
@@ -550,64 +556,10 @@ def next_deadline(status):
     return next_date, " and ".join(label for deadline_date, label in upcoming if deadline_date == next_date)
 
 
-def risk_headline(risk):
-    """One or two plain sentences for a risk, from the figures the engine attached to it."""
-    facts, kind = risk.get("facts", {}), risk.get("kind")
-    if kind == "unemployment_over_limit":
-        return f"You've used {facts['used']} unemployment days, over the {facts['limit']}-day limit."
-    if kind == "unemployment_low":
-        return (f"You have {plural(facts['remaining'], 'unemployment day')} left. Without a qualifying job "
-                f"by {facts['limit_date']}, you go over the unemployment limit.")
-    if kind == "unemployment_count_unreliable":
-        return "Your unemployment count has no \"counted as of\" date, so it can't be brought up to today."
-    if kind == "offer_before_card_start":
-        return (f"Your offer starts {facts['offer_start_date']}, {plural(facts['gap'], 'day')} before your "
-                f"OPT start date ({facts['opt_start']}). Work can't begin before the card's start date.")
-    if kind == "pending_offer":
-        text = (f"Your application is pending. Your offer starts in {plural(facts['calendar_days_to_offer'], 'day')} "
-                f"({facts['offer_start_date']})")
-        gap = facts.get("estimate_days_after_offer")
-        if gap is None:
-            return text + "."
-        if gap == 0:
-            return text + ", and normal processing points to that same day."
-        return text + f", and normal processing points to {plural(abs(gap), 'day')} {'after' if gap > 0 else 'before'} that."
-    if kind == "filed_outside_window":
-        return f"Your application was filed outside the filing window. {facts['filing_note']}"
-    if kind == "filing_window_closing":
-        return (f"You haven't filed yet, and the filing window closes in {plural(facts['days_left'], 'day')} "
-                f"({facts['closes_on']}).")
-    if kind == "filing_window_closed":
-        return f"The filing window closed on {facts['closes_on']}, and no filing date is recorded."
-    if kind == "stem_window_closing":
-        return f"Your STEM extension filing deadline is {facts['closes_on']}, {plural(facts['days_left'], 'day')} away."
-    if kind == "opt_expiring":
-        return f"Your OPT ends in {plural(facts['days'], 'day')} ({facts['expiry_date']})."
-    if kind == "opt_expired":
-        return f"Your OPT ended on {facts['expiry_date']}. The grace period ends {facts['grace_end']}."
-    return one_line(risk["message"])
+st.header("2. Your answer")
+card_spot = st.container()  # filled once the comparisons below have run (they may use dates typed there)
 
-
-def headline(status):
-    """The single most important thing right now, as (level, text): the most serious risk, else the next deadline."""
-    if status["unhandled_case"]:
-        return "VIOLATION", status["message"]
-    serious = [risk for risk in status["risks"] if risk["level"] in ("VIOLATION", "URGENT", "WARNING")]
-    if serious:
-        return serious[0]["level"], risk_headline(serious[0])  # the engine sorts risks most serious first
-    upcoming = next_deadline(status)
-    if upcoming:
-        return "OK", f"You're on track. Your next deadline is {upcoming[0]} ({upcoming[1]})."
-    return "OK", "You're on track. No upcoming deadline can be worked out from the dates entered."
-
-
-st.header("2. Where you stand today")
-level, headline_text = headline(status)
-headline_box = {"VIOLATION": st.error, "URGENT": st.warning, "WARNING": st.warning}.get(level, st.success)
-headline_icon = {"VIOLATION": "🛑", "URGENT": "🟠", "WARNING": "⚠️"}.get(level, "✅")
-with st.container(key=f"headline-{level.lower()}"):
-    headline_box(f"#### {safe_markdown(headline_text)}", icon=headline_icon)
-
+st.subheader("Where you stand today")
 if status["unhandled_case"]:
     for reason in status["unhandled_reasons"]:
         st.write(f"- {safe_markdown(reason)}")
@@ -625,13 +577,12 @@ else:
                    f"not government rules).")
 
 # ---------------------------------------------------------------------------
-# Section 3: Your options, side by side
+# Section 3: All options (collapsed "Compare all options")
 # ---------------------------------------------------------------------------
 
-st.header("3. Your options, side by side")
-st.caption("Scenarios appear in the order listed in the profile. Each one describes an outcome; "
-           "none is ranked. Rows show only the figures that differ between options; each option's details "
-           "hold the rest. Hover a figure for its source.")
+COMPARE_CAPTION = ("Scenarios appear in the order listed in the profile. The tool picks an option only when the "
+                   "rules leave exactly one. Rows show only the figures that differ between options; each "
+                   "option's details hold the rest. Hover a figure for its source.")
 
 scenario_names = profile.get("scenarios_to_test", [])
 
@@ -798,19 +749,15 @@ def show_cell(item):
 def verdict(result, row_keys):
     """The outcome in one short line, from figures the comparator returned (the full sentence is in the details).
 
-    A violation names its figure; otherwise "No violation" plus the first
-    figure that differs between the options (the matrix's own first row).
+    The same compliance check as the answer card (action_plan.assess): an option that
+    doesn't comply names its figure; one that can't be checked says so; otherwise
+    "Within the rules" plus the first figure that differs between the options.
     """
     figures = result["key_figures"]
     used, limit = figures["unemployment_days_used"], figures["unemployment_days_limit"]
-    if has_violation(result):
-        if used is not None and used > limit:
-            return f"VIOLATION: {used} unemployment days"  # the limit is in the row below
-        if used is None and figures.get("unemployment_limit_exceeded_on"):
-            return f"VIOLATION: over limit {figures['unemployment_limit_exceeded_on']}"
-        first = min((event for event in result["events"] if event["status"] == "violation"),
-                    key=lambda event: event["date"])
-        return f"VIOLATION: {first['label'][0].upper() + first['label'][1:].lower()}"
+    check = assess(result, profile)
+    if check["status"] != "complies":
+        return check["short"]
     # The matrix's own rows first; then the other figures, if none of those rows can be described.
     fallback = [key for key in ("vs_offer", "unemployment", "months", "estimate") if key not in row_keys]
     for key in list(row_keys) + fallback:
@@ -818,19 +765,19 @@ def verdict(result, row_keys):
             days = figures["days_vs_offer_start"]
             moved = "moved" in figures["days_vs_offer_start_date"]
             if days == 0:
-                return "No violation · on the offer start"
+                return "Within the rules · on the offer start"
             if days < 0:
-                return f"No violation · {plural(-days, 'day')} early"
-            return (f"No violation · start moved {plural(days, 'day')}" if moved
-                    else f"No violation · {plural(days, 'day')} late")
+                return f"Within the rules · {plural(-days, 'day')} early"
+            return (f"Within the rules · start moved {plural(days, 'day')}" if moved
+                    else f"Within the rules · {plural(days, 'day')} late")
         if key == "unemployment" and used is not None:
-            return f"No violation · {used} of {limit} unemployment days"
+            return f"Within the rules · {used} of {limit} unemployment days"
         if key == "months" and result["total_authorized_months"] is not None:
             up_to = "up to " if "STEM extension, if" in result["months_explanation"] else ""
-            return f"No violation · {up_to}{result['total_authorized_months']} months authorized"
+            return f"Within the rules · {up_to}{result['total_authorized_months']} months authorized"
         if key in ("estimate", "work_start") and figures["estimated_approval_date"]:
-            return f"No violation · ESTIMATE {figures['estimated_approval_date']}"
-    return "No violation"
+            return f"Within the rules · ESTIMATE {figures['estimated_approval_date']}"
+    return "Within the rules"
 
 
 def show_details(result):
@@ -886,8 +833,12 @@ def show_what_if(comparisons):
 
 what_if = ([] if status["unhandled_case"] or mode != "My own situation"
            else what_if_unknowns(profile, check_date, rules, processing_times))
-if what_if:
-    show_what_if(what_if)
+st.header("3. All options")
+compare_box = st.expander("Compare all options", expanded=False)
+with compare_box:
+    st.caption(COMPARE_CAPTION)
+    if what_if:
+        show_what_if(what_if)
 
 # Which picked scenarios can run is the comparator's call: it marks the rest
 # "can't be evaluated" and names the missing data. Nothing is re-checked here.
@@ -898,134 +849,198 @@ scenario_names = [result["scenario"] for result in first_pass if result["evaluab
 runs_under_some_answer = {result["scenario"] for comparison in what_if for side in comparison["sides"]
                           for result in side["scenarios"]}
 
-if what_if and scenario_names:
-    st.caption("The options below use your answers as entered: a \"not sure\" counts as not confirmed. "
-               "The section above shows each answer.")
+plan_results = []
+with compare_box:
+    if what_if and scenario_names:
+        st.caption("The options below use your answers as entered: a \"not sure\" counts as not confirmed. "
+                   "The section above shows each answer.")
 
-if status["unhandled_case"]:
-    st.caption("No comparisons: see the message in section 2.")
-elif scenario_names:
-    limit_date = status["unemployment"]["limit_reached_on_if_still_unemployed"]
-    st.caption(LEGEND)
-    with st.container(key="matrix"):
-        # Header: option titles. Then placeholders for the bars and outcomes, filled once results exist.
-        head = matrix_row("mhead", "")
-        for column, scenario_name in zip(head[1:], scenario_names):
-            column.markdown(f"##### {SCENARIO_TITLES.get(scenario_name, scenario_name)}")
-        bar_columns = matrix_row("mbar", "Timeline")
-        range_spot = bar_columns[0].container()
-        bar_spots = [column.container() for column in bar_columns[1:]]
-        outcome_columns = matrix_row("moutcome", "Outcome")
-        outcome_spots = [column.container() for column in outcome_columns[1:]]
+    if status["unhandled_case"]:
+        st.caption("No comparisons: see the message in section 2.")
+    elif scenario_names:
+        limit_date = status["unemployment"]["limit_reached_on_if_still_unemployed"]
+        st.caption(LEGEND)
+        with st.container(key="matrix"):
+            # Header: option titles. Then placeholders for the bars and outcomes, filled once results exist.
+            head = matrix_row("mhead", "")
+            for column, scenario_name in zip(head[1:], scenario_names):
+                column.markdown(f"##### {SCENARIO_TITLES.get(scenario_name, scenario_name)}")
+            bar_columns = matrix_row("mbar", "Timeline")
+            range_spot = bar_columns[0].container()
+            bar_spots = [column.container() for column in bar_columns[1:]]
+            outcome_columns = matrix_row("moutcome", "Outcome")
+            outcome_spots = [column.container() for column in outcome_columns[1:]]
 
-        # Inputs for scenarios that take dates. Values live only in this browser session.
-        options_by = {name: {} for name in scenario_names}
-        if any(name in ("take_any_qualifying_employment", "switch_employers_later") for name in scenario_names):
-            input_columns = matrix_row("minputs", "Your dates")
-            for column, scenario_name in zip(input_columns[1:], scenario_names):
-                with column:
-                    if scenario_name == "take_any_qualifying_employment":
-                        default_start = status["unemployment"]["limit_reached_on_if_still_unemployed"]
-                        if default_start:
-                            chosen = st.date_input("Job start date", value=default_start, min_value=check_date,
-                                                   key=f"{profile['id']}_job_start",
-                                                   help="Defaults to the latest day the remaining unemployment "
-                                                        "days allow.")
-                            options_by[scenario_name] = {"job_start_date": chosen.isoformat()}
-                    elif scenario_name == "switch_employers_later":
-                        last_day = st.date_input("Last day at the first employer (optional)", value=None,
-                                                 key=f"{profile['id']}_last_day")
-                        new_start = st.date_input("Start at the E-Verify employer (optional)", value=None,
-                                                  key=f"{profile['id']}_new_start")
-                        if last_day and new_start:
-                            if new_start <= last_day:
-                                st.warning("The new start date has to be after the last day at the first employer.")
-                            else:
-                                options_by[scenario_name] = {"last_day_at_first_employer": last_day.isoformat(),
-                                                             "new_employer_start_date": new_start.isoformat()}
+            # Inputs for scenarios that take dates. Values live only in this browser session.
+            options_by = {name: {} for name in scenario_names}
+            if any(name in ("take_any_qualifying_employment", "switch_employers_later") for name in scenario_names):
+                input_columns = matrix_row("minputs", "Your dates")
+                for column, scenario_name in zip(input_columns[1:], scenario_names):
+                    with column:
+                        if scenario_name == "take_any_qualifying_employment":
+                            default_start = status["unemployment"]["limit_reached_on_if_still_unemployed"]
+                            if default_start:
+                                chosen = st.date_input("Job start date", value=default_start, min_value=check_date,
+                                                       key=f"{profile['id']}_job_start",
+                                                       help="Defaults to the latest day the remaining unemployment "
+                                                            "days allow.")
+                                options_by[scenario_name] = {"job_start_date": chosen.isoformat()}
+                        elif scenario_name == "switch_employers_later":
+                            last_day = st.date_input("Last day at the first employer (optional)", value=None,
+                                                     key=f"{profile['id']}_last_day")
+                            new_start = st.date_input("Start at the E-Verify employer (optional)", value=None,
+                                                      key=f"{profile['id']}_new_start")
+                            if last_day and new_start:
+                                if new_start <= last_day:
+                                    st.warning("The new start date has to be after the last day at the first employer.")
+                                else:
+                                    options_by[scenario_name] = {"last_day_at_first_employer": last_day.isoformat(),
+                                                                 "new_employer_start_date": new_start.isoformat()}
 
-        results = [compare_scenarios(profile, [name], check_date, rules, processing_times,
-                                     scenario_options={name: options_by[name]})["scenarios"][0]
-                   for name in scenario_names]
+            results = [compare_scenarios(profile, [name], check_date, rules, processing_times,
+                                         scenario_options={name: options_by[name]})["scenarios"][0]
+                       for name in scenario_names]
+            plan_results = results
 
-        # Rows: only the figures that differ between options (the full set is in each option's details).
-        extras = extra_costs(results)
-        candidates = [
-            ("filing", "Filing date", None, cell_filing_date),
-            ("work_start", "When work can start", None, cell_work_start),
-            ("vs_offer", "Compared with the offer start", "calendar days", cell_vs_offer),
-            ("estimate", "Normal processing ESTIMATE", None, cell_estimate),
-            ("job_start", "Job start", None, lambda result: cell_job_start(result, options_by[result["scenario"]])),
-            ("unemployment", "Unemployment days used", "calendar days, of the limit", cell_unemployment),
-            ("months", "Total authorized months", None, cell_months),
-            ("costs", "Extra cost", "itemized, never summed; shared costs are in the details",
-             lambda result: cell_costs(extras[result["scenario"]])),
-        ]
-        rows = [(key, label, note, [make(result) for result in results]) for key, label, note, make in candidates]
+            # Rows: only the figures that differ between options (the full set is in each option's details).
+            extras = extra_costs(results)
+            candidates = [
+                ("filing", "Filing date", None, cell_filing_date),
+                ("work_start", "When work can start", None, cell_work_start),
+                ("vs_offer", "Compared with the offer start", "calendar days", cell_vs_offer),
+                ("estimate", "Normal processing ESTIMATE", None, cell_estimate),
+                ("job_start", "Job start", None, lambda result: cell_job_start(result, options_by[result["scenario"]])),
+                ("unemployment", "Unemployment days used", "calendar days, of the limit", cell_unemployment),
+                ("months", "Total authorized months", None, cell_months),
+                ("costs", "Extra cost", "itemized, never summed; shared costs are in the details",
+                 lambda result: cell_costs(extras[result["scenario"]])),
+            ]
+            rows = [(key, label, note, [make(result) for result in results]) for key, label, note, make in candidates]
 
-        def differs(cells):
-            return any(cells) and len({item["text"] if item else None for item in cells}) > 1
+            def differs(cells):
+                return any(cells) and len({item["text"] if item else None for item in cells}) > 1
 
-        visible = [row for row in rows if differs(row[3])] or [row for row in rows if any(row[3])]
-        if any(row[0] == "work_start" for row in visible):
-            visible = [row for row in visible if row[0] not in ("job_start", "estimate")]  # same dates again
-        show_authorization = any(row[0] == "months" for row in visible)
+            visible = [row for row in rows if differs(row[3])] or [row for row in rows if any(row[3])]
+            if any(row[0] == "work_start" for row in visible):
+                visible = [row for row in visible if row[0] not in ("job_start", "estimate")]  # same dates again
+            show_authorization = any(row[0] == "months" for row in visible)
 
-        # Bars: one shared date range, so equal lengths mean equal time across options.
-        bar_dates = bar_range(results, profile, limit_date, show_authorization)
-        if bar_dates:
-            with range_spot:
-                st.caption(f"Scale: {range_size(*bar_dates)}, "
-                           f"same for every option here; the scale differs per student.")
-            for index, (spot, result) in enumerate(zip(bar_spots, results)):
+            # Bars: one shared date range, so equal lengths mean equal time across options.
+            bar_dates = bar_range(results, profile, limit_date, show_authorization)
+            if bar_dates:
+                with range_spot:
+                    st.caption(f"Scale: {range_size(*bar_dates)}, "
+                               f"same for every option here; the scale differs per student.")
+                for index, (spot, result) in enumerate(zip(bar_spots, results)):
+                    with spot:
+                        st.markdown(bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid=index),
+                                    unsafe_allow_html=True)
+
+            # Outcome: one line per option; the full sentence is the first thing in its details.
+            row_keys = [row[0] for row in visible]
+            for index, (spot, result) in enumerate(zip(outcome_spots, results)):
                 with spot:
-                    st.markdown(bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid=index),
-                                unsafe_allow_html=True)
+                    line = safe_markdown(verdict(result, row_keys))
+                    check = assess(result, profile)
+                    missing = (" :orange-badge[missing data]" if result["missing_data"] else "")
+                    late_only = check["status"] == "rejected" and not check["short"].startswith("VIOLATION")
+                    help_text = check["reason"] if late_only else ("; ".join(result["missing_data"]) or None)
+                    if check["status"] == "rejected":
+                        with st.container(key=f"vsum-{index}"):
+                            st.markdown(f":red[**{line}**]{missing}", help=help_text)
+                    else:
+                        st.markdown(f"**{line}**{missing}", help=help_text)
 
-        # Outcome: one line per option; the full sentence is the first thing in its details.
-        row_keys = [row[0] for row in visible]
-        for index, (spot, result) in enumerate(zip(outcome_spots, results)):
-            with spot:
-                line = safe_markdown(verdict(result, row_keys))
-                missing = (" :orange-badge[missing data]" if result["missing_data"] else "")
-                help_text = "; ".join(result["missing_data"]) or None
-                if has_violation(result):
-                    with st.container(key=f"vsum-{index}"):
-                        st.markdown(f":red[**{line}**]{missing}", help=help_text)
-                else:
-                    st.markdown(f"**{line}**{missing}", help=help_text)
+            for row_index, (key, label, note, cells) in enumerate(visible):
+                columns = matrix_row(f"mrow-{'a' if row_index % 2 else 'b'}-{key}", label, note)
+                lines = {cell_source_line(item) for item in cells if item}
+                if show_sources and len(lines) == 1:
+                    with columns[0]:
+                        st.caption(lines.pop())  # one source for the whole row
+                    lines = set()
+                for column, item in zip(columns[1:], cells):
+                    with column:
+                        show_cell(item)
+                        if show_sources and lines and item:
+                            st.caption(cell_source_line(item))
 
-        for row_index, (key, label, note, cells) in enumerate(visible):
-            columns = matrix_row(f"mrow-{'a' if row_index % 2 else 'b'}-{key}", label, note)
-            lines = {cell_source_line(item) for item in cells if item}
-            if show_sources and len(lines) == 1:
-                with columns[0]:
-                    st.caption(lines.pop())  # one source for the whole row
-                lines = set()
-            for column, item in zip(columns[1:], cells):
-                with column:
-                    show_cell(item)
-                    if show_sources and lines and item:
-                        st.caption(cell_source_line(item))
-
-        detail_columns = matrix_row("mdetails", "")
-        for column, result in zip(detail_columns[1:], results):
-            with column, st.expander("Timeline, costs, notes"):
-                show_details(result)
-else:
-    if not_shown:
-        st.write("None of the comparisons can be worked out from what you entered. \"Not shown, and why\" "
-                 "below names what's missing. The status above still applies.")
+            detail_columns = matrix_row("mdetails", "")
+            for column, result in zip(detail_columns[1:], results):
+                with column, st.expander("Timeline, costs, notes"):
+                    show_details(result)
     else:
-        st.write("None of the comparison scenarios in this tool match this situation. The status above still applies.")
+        if not_shown:
+            st.write("None of the comparisons can be worked out from what you entered. \"Not shown, and why\" "
+                     "below names what's missing. The status above still applies.")
+        else:
+            st.write("None of the comparison scenarios in this tool match this situation. The status above still applies.")
 
-if not_shown:
-    with st.expander(f"Not shown, and why ({len(not_shown)})"):
-        for result in not_shown:
-            reason = "; ".join(result["missing_data"]) or result["summary"]
-            st.markdown(f"**{safe_markdown(result['title'])}**: needs {safe_markdown(reason)}")
-            if result["scenario"] in runs_under_some_answer:
-                st.caption("Runs under one of your \"not sure\" answers: see the section above.")
+    if not_shown:
+        with st.expander(f"Not shown, and why ({len(not_shown)})"):
+            for result in not_shown:
+                reason = "; ".join(result["missing_data"]) or result["summary"]
+                st.markdown(f"**{safe_markdown(result['title'])}**: needs {safe_markdown(reason)}")
+                if result["scenario"] in runs_under_some_answer:
+                    st.caption("Runs under one of your \"not sure\" answers: see the section above.")
+
+# ---------------------------------------------------------------------------
+# The answer card (action_plan.py), drawn into its spot at the top of section 2
+# ---------------------------------------------------------------------------
+
+def item_notes(item):
+    """An item's caveats, then (sources on) its Rule/Person line, as one small grey caption."""
+    notes = [safe_markdown(caveat) for caveat in item.get("caveats", [])]
+    line = source_line(item["rule_paths"], item["other_source"])
+    if show_sources and line:
+        notes.append(line)
+    if notes:
+        st.caption("  \n".join(notes))
+
+
+def plan_item(item, number=None, bold=False):
+    text = f"**{safe_markdown(item['text'])}**" if bold else safe_markdown(item["text"])
+    st.markdown((f"{number}. " if number else "- ") + text)
+    item_notes(item)
+
+
+def show_plan(plan):
+    with st.container(border=True, key=f"answer-{plan['verdict']}"):
+        answer = f"#### {safe_markdown(plan['answer'])}"
+        if plan["verdict"] in ("none", "cannot_work_out"):
+            st.error(answer, icon="🛑")
+        else:
+            st.markdown(answer)
+        if plan["answer_step"]:  # identical outcomes: the answer line is this step; its caveats go under it
+            item_notes(plan["answer_step"])
+        if plan["alternatives"]:
+            for item in plan["alternatives"]:
+                plan_item(item)
+        if plan["verdict"] == "no_decision":
+            upcoming = next_deadline(status)
+            st.markdown(f"Your next deadline is {upcoming[0]} ({safe_markdown(upcoming[1])})." if upcoming
+                        else "No upcoming deadline can be worked out from the dates entered.")
+        if plan["steps"]:
+            st.markdown("**What to do**" if plan["verdict"] == "one" or plan["merged"]
+                        else "**Under any of these options**")
+            for number, item in enumerate(plan["steps"], 1):
+                with st.container(key=f"step-{number}"):
+                    plan_item(item, number, bold=True)
+        if plan["why_not"]:
+            st.markdown("**Why not the others**")
+            for item in plan["why_not"]:
+                plan_item(item)
+        if plan["cannot_check"]:
+            st.markdown("**Can't be checked**")
+            for item in plan["cannot_check"]:
+                plan_item(item)
+        if what_if and plan["verdict"] in ("one", "several", "none"):
+            st.caption("Based on your answers as entered: a \"not sure\" counts as not confirmed. "
+                       "\"Compare all options\" shows what each answer changes.")
+        st.markdown(f"**{plan['closing']}**")
+
+
+with card_spot:
+    show_plan(build_plan(status, plan_results + not_shown, profile, rules))
 
 # ---------------------------------------------------------------------------
 # Your dates and details (collapsed): the rest of the engine's status

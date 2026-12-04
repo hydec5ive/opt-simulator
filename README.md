@@ -43,7 +43,7 @@ everything else works offline.
 The box at the top compares those two queries with the date in
 `rules.json` → `_last_reviewed`, which a person sets after verifying the
 rules (it covers only the entries marked `VERIFIED`; the box shows how
-many, e.g. "6 of 29 rules").
+many, e.g. "7 of 29 rules").
 
 - **Green:** nothing published after that date.
 - **Amber:** a final rule, or an eCFR amendment of 8 CFR 214.2, is dated
@@ -93,9 +93,10 @@ it. The engine and comparator are the same ones the demo students use.
 | `comparator.py` | What happens under each scenario, with timelines and itemized costs |
 | `live_check.py` | The live rule check: two fixed, read-only government queries, the cache file, and the green/amber decision. Nothing else reads it |
 | `timeline_bar.py` | Draws each scenario's short timeline bar (today, job start, approval, and the stretch that overshoots), all on one scale per student |
-| `app.py` | The Streamlit interface. Section 3 is a matrix: options as columns, and only the figures that differ as rows |
+| `action_plan.py` | The answer card at the top of the results: which options keep the student within the rules, numbered steps with dates and fees, and why the others don't. Computes nothing new |
+| `app.py` | The Streamlit interface. Section 2 opens with the answer card; section 3, "Compare all options" (collapsed), is a matrix: options as columns, and only the figures that differ as rows |
 | `.streamlit/config.toml` | The page theme: colors, with status colors kept for meaning only, and fonts (system fonts only, nothing downloaded) |
-| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py`, `test_live_check.py` | Run these to check the logic without the UI. `test_live_check.py` uses saved API responses in `test_data/live/`, plus one live check that is skipped when offline |
+| `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py`, `test_live_check.py`, `test_action_plan.py` | Run these to check the logic without the UI. `test_live_check.py` uses saved API responses in `test_data/live/`, plus one live check that is skipped when offline |
 | `README_DATA.md` | How to look up and update the processing time |
 
 With **Show sources and verification** on, every source carries a tag:
@@ -108,7 +109,12 @@ a government API just now. No model makes any decision.
 ## What it deliberately will not do
 
 - It never says "you should" or "we recommend"
-- It never ranks the scenarios or marks one as best
+- The tool picks an option only when the rules leave exactly one. When
+  several keep the student within the rules, it lists them with the figures
+  that differ and picks none. An option complies when the comparator finds
+  no violation and work can start by the job start the option keeps (work
+  can't begin before the EAD is approved). Options with missing data are
+  listed as "can't be checked" and never picked
 - It never guesses when data is missing; it names what is missing
 - Every screen states that this is not legal advice and to confirm with a DSO
 
@@ -127,7 +133,8 @@ today's date; the live rule check compares against it.
 If a number is wrong, fix it and tell the team. The app recalculates
 automatically, since nothing is hard-coded.
 
-**Current status (2026-12-03):** 6 of 29 rules are verified: the 90- and
+**Current status (2026-12-03):** 7 of 29 rules are verified: the 90- and
 150-day unemployment limits, the 60-day grace period, the I-765 and I-907
-fees, and the 30-business-day premium processing guarantee. The
+fees, the 30-business-day premium processing guarantee, and the rule that
+work can't begin before the EAD is approved and its start date arrives. The
 processing time is verified too. Everything else still needs checking.

@@ -1,0 +1,365 @@
+"""
+The direct answer at the top of the results: which options keep the student within
+the rules, and what to do.
+
+build_plan(status, results, profile, rules) reads the engine's status and the
+comparator's results and returns a card. It computes nothing new: every date, count
+and fee in a step is one the engine or comparator already worked out, and every rule
+named is in rules.json.
+
+How options are sorted:
+  rejected      the comparator found a violation, or work can start only after the job
+                start the option keeps (rules.json employment_rules.may_work_before_ead_approved:
+                work can't begin before the EAD is approved, so the student would either
+                work before approval or miss the start)
+  cannot check  the comparator couldn't evaluate it, or it names missing data; these are
+                never counted and never picked
+  complies      everything else
+
+The tool picks an option only when the rules leave exactly one. With two or more it
+lists them with the figures that differ and picks none; when they lead to the same
+dates and figures, it merges them into one answer with the shared steps.
+Wording: "keeps you within the rules" and "what to do"; never advice words.
+"""
+
+from datetime import date
+
+CLOSING = "Confirm this plan with your DSO before acting."
+EAD_RULE = "employment_rules.may_work_before_ead_approved"
+EARLIEST_START_NOTE = ("The earliest possible start is {date}. Work can begin only once your EAD card has arrived "
+                       "and its start date has been reached. Mailing time isn't modeled, so confirm the start "
+                       "date with your DSO.")
+NUMBER_WORDS = {2: "Two", 3: "Three", 4: "Four"}
+
+
+def as_date(value):
+    if value is None or isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value))
+
+
+def step(text, rule_paths=(), other_source=None, caveats=()):
+    """text: the action, one sentence. caveats: conditions and limits, shown smaller under it."""
+    return {"text": text, "rule_paths": list(rule_paths), "other_source": other_source, "caveats": list(caveats)}
+
+
+def rule_value(rules, path):
+    entry = rules
+    for key in path.split("."):
+        entry = entry[key]
+    return entry["value"] if isinstance(entry, dict) else entry
+
+
+def events_of(result, kind):
+    return [event for event in result["events"] if event.get("kind") == kind]
+
+
+def first_event(result, kind):
+    found = events_of(result, kind)
+    return found[0] if found else None
+
+
+def unemployment_path(profile):
+    return ("stem_extension.total_unemployment_days_limit" if profile.get("opt_type") == "stem_extension"
+            else "initial_opt.unemployment_days_limit")
+
+
+# ---------------------------------------------------------------------------
+# Sorting the options
+# ---------------------------------------------------------------------------
+
+def starts_after_kept_job_start(result):
+    """True when work can start only after the job start this option keeps."""
+    figures = result.get("key_figures", {})
+    work, job = as_date(figures.get("work_start_date")), as_date(figures.get("job_start_date"))
+    return work is not None and job is not None and work > job
+
+
+def violations(result):
+    return [event for event in result["events"] if event.get("status") == "violation"]
+
+
+def sort_options(results, profile):
+    groups = {"complies": [], "rejected": [], "cannot_check": []}
+    for result in results:
+        groups[assess(result, profile)["status"]].append(result)
+    return groups["complies"], groups["rejected"], groups["cannot_check"]
+
+
+# ---------------------------------------------------------------------------
+# Steps for an option that complies (only facts the comparator already has)
+# ---------------------------------------------------------------------------
+
+def earliest_start(result, status, profile):
+    """The card start date, or the approval date if later, while the card isn't in hand yet.
+    None once the card has started on an approved application (the card is already issued)."""
+    card_start = as_date(status["opt"].get("start_date"))
+    checked_on = as_date(status["checked_on"])
+    approval = first_event(result, "approval")
+    if profile.get("application_status") == "approved" and (card_start is None or card_start <= checked_on):
+        return None
+    candidates = [day for day in (card_start, as_date(approval["date"]) if approval else None) if day]
+    return max(candidates) if candidates else None
+
+
+def cost_named(result, word):
+    return next((cost for cost in result.get("costs", []) if word in cost["item"]), None)
+
+
+def money(cost):
+    return f"${cost['amount_usd']}" if cost and cost.get("amount_usd") is not None else "amount missing"
+
+
+def filing_step(result):
+    filed = [event for event in events_of(result, "filed") if "(in this scenario)" in event["label"]]
+    if not filed:
+        return None
+    fee = cost_named(result, "I-765")
+    approval = first_event(result, "approval")
+    text = f"File the I-765 on {filed[0]['date']} ({money(fee)})." if fee else f"File the I-765 on {filed[0]['date']}."
+    caveats = [f"The normal processing ESTIMATE that follows is {approval['date']}."] if approval else []
+    return step(text, [fee["source"].removeprefix("rules.json: ")] if fee else [],
+                "processing_times.json (normal processing ESTIMATE)" if approval else None, caveats)
+
+
+def premium_step(result, rules):
+    requested = first_event(result, "premium_requested")
+    approval = first_event(result, "approval")
+    fee = cost_named(result, "Premium processing")
+    if not (requested and approval and fee):
+        return None
+    days = rule_value(rules, "premium_processing.guarantee_business_days")
+    guarantee = approval["date"]
+    form = fee["item"].split("(")[-1].rstrip(")") if "(" in fee["item"] else fee["item"]
+    return step(f"Request premium processing ({form}, {money(fee)}); the guarantee date is {guarantee}.",
+                ["fees.premium_processing_i907", "premium_processing.guarantee_business_days"],
+                "the request date assumed in this comparison (the check date)",
+                [f"The guarantee date counts {days} business days from a request on {requested['date']}; a later "
+                 f"request moves it.",
+                 f"{guarantee} is when USCIS must act. If it asks for more evidence instead of approving, the start "
+                 f"date has to move again."])
+
+
+def job_step(result, status, profile, rules):
+    job = first_event(result, "job_start")
+    if not job:
+        return None
+    name = result["scenario"]
+    paths, source, caveats = [], "your answers (job start date)", []
+    if name in ("find_job_within_20_days", "take_any_qualifying_employment"):
+        hours = rule_value(rules, "employment_rules.minimum_hours_per_week_to_count_as_employed")
+        text = f"Start a qualifying job by {job['date']}."
+        caveats = [f"It counts only at {hours} or more hours per week and when related to your degree."]
+        paths = ["employment_rules.minimum_hours_per_week_to_count_as_employed",
+                 "employment_rules.employment_must_relate_to_degree", unemployment_path(profile)]
+        source = "your answers (unemployment days used)"
+    else:
+        original = first_event(result, "original_job_start")
+        employer = profile.get("current_employer") or "your employer"
+        if job["label"].startswith("Job start at "):
+            employer = job["label"].removeprefix("Job start at ").split(" (")[0]
+        if original:
+            text = f"Ask {employer} to start on or after {job['date']} instead of {original['date']}."
+            paths = ["premium_processing.guarantee_business_days"] if first_event(result, "premium_requested") else []
+        else:
+            text = f"Start at {employer} on {job['date']}."
+    earliest = earliest_start(result, status, profile)
+    if earliest:
+        caveats.append(EARLIEST_START_NOTE.format(date=earliest))
+        paths.append(EAD_RULE)
+    return step(text, paths, source, caveats)
+
+
+def unemployment_step(result, profile):
+    figures = result.get("key_figures", {})
+    used, limit = figures.get("unemployment_days_used"), figures.get("unemployment_days_limit")
+    through = figures.get("work_start_date") or figures.get("job_start_date")
+    if used is None or limit is None or through is None:
+        return None
+    return step(f"Unemployment days through {through}: {used} of {limit}.", [unemployment_path(profile)],
+                "your answers (OPT start and unemployment days used)")
+
+
+def stem_step(result, rules):
+    opens, deadline = first_event(result, "stem_window_opens"), first_event(result, "stem_deadline")
+    fee = cost_named(result, "STEM")
+    if not (opens and deadline):
+        return None
+    form = rule_value(rules, "stem_extension.requires_training_plan_form")
+    return step(f"File the STEM extension ({money(fee)}) between {opens['date']} and {deadline['date']}.",
+                ["stem_extension.filing_window_days_before_opt_expiry", "stem_extension.filing_deadline_rule",
+                 "stem_extension.requires_training_plan_form", "stem_extension.employer_must_be_everify",
+                 "fees.i765_stem_extension"], None,
+                [f"It needs training plan form {form}, and the employer must be enrolled in E-Verify."])
+
+
+def steps_for(result, status, profile, rules):
+    built = [filing_step(result), premium_step(result, rules), job_step(result, status, profile, rules),
+             unemployment_step(result, profile), stem_step(result, rules)]
+    return [item for item in built if item]
+
+
+# ---------------------------------------------------------------------------
+# Lines for options that don't comply, or can't be checked
+# ---------------------------------------------------------------------------
+
+def why_not(result, profile):
+    """The card's line for an option that doesn't comply: its title and assess()'s reason."""
+    verdict = assess(result, profile)
+    return step(f"{result['title']}: {verdict['reason']}", verdict["rule_paths"])
+
+
+def assess(result, profile):
+    """The one compliance check the card and the matrix share.
+
+    Returns {status, reason, short, rule_paths}: status is complies, rejected or cannot_check;
+    reason is the card's sentence (None when it complies); short is a few words for the matrix."""
+    if not result.get("evaluable", True) or result.get("missing_data"):
+        return {"status": "cannot_check", "reason": cannot_check_line(result)["text"].split(": ", 1)[1],
+                "short": "Can't be checked", "rule_paths": []}
+    if not violations(result) and not starts_after_kept_job_start(result):
+        return {"status": "complies", "reason": None, "short": "Within the rules", "rule_paths": []}
+    figures = result.get("key_figures", {})
+    used, limit = figures.get("unemployment_days_used"), figures.get("unemployment_days_limit")
+    work = figures.get("work_start_date")
+    job = figures.get("job_start_date")
+    broken = violations(result)
+    if broken:
+        paths = [unemployment_path(profile)]
+        if figures.get("unemployment_limit_exceeded_on"):
+            text = (f"passes the {limit}-day unemployment limit on {figures['unemployment_limit_exceeded_on']}, "
+                    f"before work can start ({work}).")
+            short = f"VIOLATION: over limit {figures['unemployment_limit_exceeded_on']}"
+        elif used is not None and limit is not None and used > limit and (work or job):
+            text = f"{used} unemployment days by the {work or job} start, over the {limit}-day limit."
+            short = f"VIOLATION: {used} unemployment days"
+        elif used is not None and limit is not None and used > limit:
+            text = f"passes the {limit}-day unemployment limit on {broken[0]['date']}."
+            short = f"VIOLATION: over limit {broken[0]['date']}"
+        else:
+            first = min(broken, key=lambda event: event["date"])
+            text, paths = f"{first['label']} on {first['date']}.", []
+            short = f"VIOLATION: {first['label'][0].upper() + first['label'][1:].lower()}"
+        return {"status": "rejected", "reason": text, "short": short, "rule_paths": paths}
+    gap = (as_date(work) - as_date(job)).days
+    days = f"{gap} calendar day{'s' if gap != 1 else ''}"
+    return {"status": "rejected",
+            "reason": f"the {figures.get('days_vs_offer_start_date') or 'approval date'} ({work}) is {days} after "
+                      f"the {job} job start it keeps, and work can't begin before the EAD is approved.",
+            "short": f"Not within the rules: {gap} day{'s' if gap != 1 else ''} late", "rule_paths": [EAD_RULE]}
+
+
+def cannot_check_line(result):
+    if not result.get("evaluable", True):  # the comparator lists what it needs
+        reason = "; ".join(result.get("missing_data") or []) or result.get("summary", "")
+        return step(f"{result['title']}: needs {reason}.")
+    missing = "; ".join(result["missing_data"])  # evaluable, but a missing item leaves part undated
+    return step(f"{result['title']}: {missing[:1].upper() + missing[1:]}.")
+
+
+# ---------------------------------------------------------------------------
+# Comparing options that all comply
+# ---------------------------------------------------------------------------
+
+COST_PHRASES = {  # how a fee reads in "an extra $N ...", by its rules.json entry
+    "rules.json: fees.i765_stem_extension": "filing for the STEM extension",
+    "rules.json: fees.premium_processing_i907": "for premium processing",
+}
+
+
+def cost_signature(cost):
+    return cost["source"], cost.get("amount_usd")
+
+
+def extra_fees(result, complying):
+    """Only the fees this option adds that not every complying option has (fees all share, such as
+    the I-765 already paid, are left out)."""
+    shared = set.intersection(*({cost_signature(cost) for cost in other.get("costs", [])} for other in complying))
+    extras = [cost for cost in result.get("costs", []) if cost_signature(cost) not in shared]
+    if not extras:
+        return "no extra fees"
+    return " and ".join(f"an extra {money(cost)} {COST_PHRASES.get(cost['source'], 'for the ' + cost['item'])}"
+                        for cost in extras)
+
+
+def figures_of(result, complying):
+    figures = result.get("key_figures", {})
+    return {
+        "fees": extra_fees(result, complying),
+        "months": f"{result.get('total_authorized_months')} authorized months",
+        "start": f"job start {figures.get('job_start_date')}",
+        "unemployment": f"{figures.get('unemployment_days_used')} of {figures.get('unemployment_days_limit')} "
+                        f"unemployment days",
+    }
+
+
+def compare(complying):
+    per_option = [figures_of(result, complying) for result in complying]
+    differing = [key for key in per_option[0] if len({figures[key] for figures in per_option}) > 1]
+    lines = [step(f"{result['title']}: {', '.join(figures[key] for key in differing)}")
+             for result, figures in zip(complying, per_option)]
+    return differing, lines
+
+
+def shared_steps(step_lists):
+    first, rest = step_lists[0], step_lists[1:]
+    return [item for item in first if all(any(other["text"] == item["text"] for other in steps) for steps in rest)]
+
+
+# ---------------------------------------------------------------------------
+# The card
+# ---------------------------------------------------------------------------
+
+def build_plan(status, results, profile, rules):
+    """Return the answer card as a dict (see the module docstring)."""
+    plan = {"verdict": None, "answer": "", "answer_step": None, "picked": None, "steps": [], "alternatives": [],
+            "merged": [],
+            "why_not": [], "cannot_check": [], "closing": CLOSING}
+    if status.get("unhandled_case"):
+        plan.update(verdict="cannot_work_out",
+                    answer=f"{status.get('message') or 'This situation is outside what the tool models.'} "
+                           f"Speak with your DSO.")
+        return plan
+    if not results:
+        plan.update(verdict="no_decision",
+                    answer="Nothing to decide from what you entered: none of the comparisons in this tool apply "
+                           "to this situation.")
+        return plan
+
+    complies, rejected, cannot_check = sort_options(results, profile)
+    plan["why_not"] = [why_not(result, profile) for result in rejected]
+    plan["cannot_check"] = [cannot_check_line(result) for result in cannot_check]
+
+    if len(complies) == 1:
+        chosen = complies[0]
+        plan.update(verdict="one", picked=chosen["scenario"],
+                    answer=f"One option keeps you within the rules: {chosen['title']}.",
+                    steps=steps_for(chosen, status, profile, rules))
+    elif len(complies) > 1:
+        differing, lines = compare(complies)
+        steps = shared_steps([steps_for(result, status, profile, rules) for result in complies])
+        if differing:
+            plan.update(verdict="several", alternatives=lines, steps=steps,
+                        answer="These options keep you within the rules: "
+                               f"{'; '.join(result['title'] for result in complies)}.")
+        else:
+            # Same outcome either way: one answer, led by the first shared action, with no mention of options.
+            answer_step = None
+            if steps:
+                answer_step, steps = steps[0], steps[1:]  # the answer line is this step; its caveats go under it
+                first = answer_step["text"]
+                answer = f"To stay within the rules, {first[0].lower() + first[1:].rstrip('.')}."
+            else:
+                count = NUMBER_WORDS.get(len(complies), str(len(complies)))
+                answer = f"{count} options keep you within the rules, with the same dates and figures."
+            plan.update(verdict="several", steps=steps, merged=[result["title"] for result in complies],
+                        answer=answer, answer_step=answer_step)
+    elif rejected or any(risk.get("level") == "VIOLATION" for risk in status.get("risks", [])):
+        # every option breaks a rule, or the engine already finds a violation today
+        plan.update(verdict="none",
+                    answer="None of the options we model keeps you within the rules. Speak with your DSO now.")
+    else:
+        plan.update(verdict="cannot_work_out",
+                    answer="None of the options can be checked from what you entered. \"Can't be checked\" "
+                           "names what's missing.")
+    return plan
