@@ -118,6 +118,11 @@ svg.opt-bar { display: block; max-width: 100%; }
     align-self: center; }
 .st-key-answer-head [data-testid="stAlertDynamicIcon"] { font-size: 1.5rem; line-height: 1; margin-right: 0.6rem; }
 .st-key-answer-head [data-testid="stAlertContentError"] [data-testid="stMarkdownContainer"] { width: auto !important; }
+/* Own-situation form: fields still to fill in, as a quiet ledger box. */
+.stApp .st-key-form-missing { background: #EEF1F5; padding: 0.7rem 1rem 0.8rem; }
+.st-key-form-missing ul { margin: 0; padding-left: 1.25rem; }
+.st-key-form-missing li { margin: 0; padding: 0; }
+.st-key-form-missing [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
 </style>
 """
 st.html(PAGE_CSS)
@@ -484,9 +489,9 @@ with left:
 if mode == "My own situation":
     answers = custom_answers(check_date)
     problems = check_answers(answers)
-    if problems:
-        for problem in problems:
-            st.warning(problem)
+    if problems:  # one neutral list, so a missing field doesn't look like a WARNING risk
+        with st.container(border=True, key="form-missing"):
+            st.markdown("\n".join(f"- {safe_markdown(problem)}" for problem in problems))
         st.stop()
     profile = build_profile(answers, check_date)
     profile_source = "your answers (custom_profile.py)"
