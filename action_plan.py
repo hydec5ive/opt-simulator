@@ -25,6 +25,8 @@ Wording: "keeps you within the rules" and "what to do"; never advice words.
 from datetime import date
 
 CLOSING = "Confirm this plan with your DSO before acting."
+CLOSING_NO_OPTION = "Contact your DSO as soon as possible."  # when no option keeps the student within the rules
+NO_OPTION_VERDICTS = ("none", "cannot_work_out")
 EAD_RULE = "employment_rules.may_work_before_ead_approved"
 EARLIEST_START_NOTE = ("The earliest possible start is {date}. Work can begin only once your EAD card has arrived "
                        "and its start date has been reached. Mailing time isn't modeled, so confirm the start "
@@ -257,6 +259,19 @@ def cannot_check_line(result):
     return step(f"{result['title']}: {missing[:1].upper() + missing[1:]}.")
 
 
+def cannot_check_lines(results):
+    """One line per option; when every option has the same reason, that reason once, as one sentence."""
+    lines = [cannot_check_line(result) for result in results]
+    reasons = {line["text"].split(": ", 1)[1] for line in lines}
+    if len(lines) < 2 or len(reasons) != 1:
+        return lines
+    reason = reasons.pop()
+    options = "Both options" if len(lines) == 2 else f"All {NUMBER_WORDS.get(len(lines), str(len(lines))).lower()} options"
+    if reason.startswith("needs "):
+        return [step(f"{options} need {reason.removeprefix('needs ')}")]
+    return [step(f"{options}: {reason}")]
+
+
 # ---------------------------------------------------------------------------
 # Comparing options that all comply
 # ---------------------------------------------------------------------------
@@ -314,7 +329,7 @@ def build_plan(status, results, profile, rules):
     """Return the answer card as a dict (see the module docstring)."""
     plan = {"verdict": None, "answer": "", "answer_step": None, "picked": None, "steps": [], "alternatives": [],
             "merged": [],
-            "why_not": [], "cannot_check": [], "closing": CLOSING}
+            "why_not": [], "cannot_check": [], "cannot_check_shared": False, "closing": CLOSING}
     if status.get("unhandled_case"):
         plan.update(verdict="cannot_work_out",
                     answer=f"{status.get('message') or 'This situation is outside what the tool models.'} "
@@ -328,7 +343,8 @@ def build_plan(status, results, profile, rules):
 
     complies, rejected, cannot_check = sort_options(results, profile)
     plan["why_not"] = [why_not(result, profile) for result in rejected]
-    plan["cannot_check"] = [cannot_check_line(result) for result in cannot_check]
+    plan["cannot_check"] = cannot_check_lines(cannot_check)
+    plan["cannot_check_shared"] = len(cannot_check) > 1 and len(plan["cannot_check"]) == 1  # one reason for all
 
     if len(complies) == 1:
         chosen = complies[0]
@@ -362,4 +378,6 @@ def build_plan(status, results, profile, rules):
         plan.update(verdict="cannot_work_out",
                     answer="None of the options can be checked from what you entered. \"Can't be checked\" "
                            "names what's missing.")
+    if plan["verdict"] in NO_OPTION_VERDICTS:
+        plan["closing"] = CLOSING_NO_OPTION
     return plan

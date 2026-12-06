@@ -7,7 +7,8 @@ Checks for the answer card (action_plan.py). Run it with:  python test_action_pl
   B. No advice words anywhere in any card.
   C. It never picks when two or more options comply (real results, and Arjun's results
      with a violation removed by hand).
-  D. Every card ends with the DSO line; every step names a rule or a Person source.
+  D. Every card ends with the DSO line (the "as soon as possible" one when no option keeps the
+     student within the rules); every step names a rule or a Person source.
   E. The none, cannot_work_out and no_decision cases (none also when the engine already
      finds a violation and no option can be checked).
   F. Each step is one sentence; Arjun's caveats carry the earliest-start and
@@ -23,7 +24,7 @@ None of the checks modifies any file.
 import copy
 import re
 
-from action_plan import CLOSING, assess, build_plan
+from action_plan import CLOSING, CLOSING_NO_OPTION, NO_OPTION_VERDICTS, assess, build_plan
 from comparator import compare_scenarios
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
 
@@ -128,7 +129,8 @@ def check_closing_and_sources():
     cards = variant_cards()
     unsourced = [(name, item["text"][:60]) for name, plan in cards.items() for item in plan["steps"]
                  if not item["rule_paths"] and not item["other_source"]]
-    wrong_end = [name for name, plan in cards.items() if plan["closing"] != CLOSING]
+    wrong_end = [name for name, plan in cards.items()
+                 if plan["closing"] != (CLOSING_NO_OPTION if plan["verdict"] in NO_OPTION_VERDICTS else CLOSING)]
     lines = [f"Closing line: {CLOSING}", f"Cards without it: {wrong_end or 'none'}",
              f"Steps without a source: {unsourced or 'none'}"]
     report("D: DSO closing line; every step has a source", lines, not unsourced and not wrong_end)

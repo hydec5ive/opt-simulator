@@ -1146,8 +1146,11 @@ def show_plan(plan):
         if plan["cannot_check"]:
             with st.container(key="answer-label-cannot"):
                 st.markdown("**Can't be checked**")
-            for item in plan["cannot_check"]:
-                plan_item(item)
+            if plan["cannot_check_shared"]:  # one reason for every option: a sentence, not a one-item list
+                st.markdown(safe_markdown(plan["cannot_check"][0]["text"]))
+            else:
+                for item in plan["cannot_check"]:
+                    plan_item(item)
         if what_if and plan["verdict"] in ("one", "several", "none"):
             st.caption("Based on your answers as entered: a \"not sure\" counts as not confirmed. "
                        "\"Compare all options\" shows what each answer changes.")
