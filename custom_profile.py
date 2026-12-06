@@ -35,6 +35,9 @@ EMPLOYMENT_STATUSES = ("offer_accepted", "employed", "unemployed", "deciding", "
 # The scenario sets the three demo profiles use.
 PENDING_OFFER_SCENARIOS = ["pay_premium_processing", "negotiate_later_start", "wait_and_risk_offer",
                            "premium_plus_short_delay"]
+# Premium processing already requested: no fee to decide on, and USCIS must act by the guarantee date,
+# so the options built on the normal processing estimate don't apply.
+PREMIUM_PAID_SCENARIOS = ["keep_offer_date_premium_paid", "move_start_to_guarantee"]
 UNEMPLOYED_SCENARIOS = ["find_job_within_20_days", "find_job_after_limit", "take_any_qualifying_employment"]
 COMPETING_OFFER_SCENARIOS = ["accept_everify_employer", "accept_non_everify_employer", "switch_employers_later"]
 FILING_DATE_SCENARIOS = ["file_now", "file_at_window_close"]
@@ -58,6 +61,8 @@ def pick_scenarios(profile):
     """Return the scenario names to compare for this profile's situation (may be empty)."""
     situation = (profile.get("application_status"), profile.get("employment_status"))
     scenarios = SCENARIOS_BY_SITUATION.get(situation, [])
+    if scenarios is PENDING_OFFER_SCENARIOS and profile.get("premium_processing_paid"):
+        return list(PREMIUM_PAID_SCENARIOS)
     # Already on the STEM extension: the competing-offer scenarios are about getting the extension.
     if profile.get("opt_type") == "stem_extension" and scenarios is COMPETING_OFFER_SCENARIOS:
         return []
@@ -105,6 +110,8 @@ def build_profile(answers, check_date):
         "unemployment_days_as_of": iso(answers.get("unemployment_days_as_of")) or iso(check_date),
         "special_situations": list(answers.get("special_situations") or []),
     }
+    if profile["premium_processing_paid"]:
+        profile["premium_requested_date"] = iso(answers.get("premium_requested_date"))
     if employment in ("offer_accepted", "employed"):
         profile["current_employer"] = answers.get("current_employer") or "Your employer"
         profile["employer_everify"] = answers.get("employer_everify")  # True, False, or None
@@ -120,7 +127,7 @@ def build_profile(answers, check_date):
     return profile
 
 
-def check_answers(answers):
+def check_answers(answers, check_date=None):
     """List what's missing or inconsistent in the form answers (empty list = ready).
 
     Only completeness and shape: whether a date breaks an OPT rule is the
@@ -139,6 +146,15 @@ def check_answers(answers):
             problems.append("Both card dates (start and end) are required for an approved application.")
         elif end <= start:
             problems.append("The card end date has to be after the card start date.")
+    if status == "pending" and answers.get("premium_processing_paid"):
+        requested, filed = answers.get("premium_requested_date"), answers.get("application_filed_date")
+        if not requested:
+            problems.append("Date you requested premium processing is required when it's already paid.")
+        elif filed and requested < filed:
+            problems.append("The premium processing request date can't be before the date filed.")
+        elif check_date and requested > check_date:
+            problems.append(f"The premium processing request date can't be after {check_date}, the date "
+                            f"this tool calculates for.")
     if answers.get("employment_status") == "offer_accepted" and not answers.get("offer_start_date"):
         problems.append("Job start date is required when you've accepted an offer.")
     if answers.get("employment_status") == "deciding":

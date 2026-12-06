@@ -814,6 +814,7 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
                            "compared with the offer.")
     message = (f"Application pending. Offer starts {offer_start_date} ({calendar_days_to_offer} calendar "
                f"days away). {card_start_text}")
+    message_before_estimate = message  # an already-paid premium request makes the normal estimate beside the point
 
     # Normal processing: only from processing_times.json, labeled as an ESTIMATE,
     # worded as a percentile, never as "will be approved by".
@@ -839,7 +840,12 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
              "estimate_days_after_offer": (calendar_days_between(offer_start_date, estimated_date)
                                            if processing_estimate["available"] else None)}
     if profile.get("premium_processing_paid"):
-        add("WARNING", message + " Premium processing has already been paid.", "pending_offer", **facts)
+        requested_on = parse_date(profile.get("premium_requested_date"))
+        if requested_on is None:
+            add("WARNING", message + " Premium processing has already been paid.", "pending_offer", **facts)
+            return
+        add_paid_premium_risk(message_before_estimate, requested_on, on_date, offer_start_date, rule_book, add,
+                              facts)
         return
 
     if profile["opt_type"] == "stem_extension":
@@ -887,6 +893,37 @@ def add_premium_processing_risk(profile, on_date, offer_start_date, opt_dates, p
         if estimated_date > offer_start_date:
             level = "URGENT"
         message += f" {processing_estimate['caveat']}"
+    add(level, f"{message} {premium_disclaimer}", "pending_offer", premium_action_by=premium_action_by, **facts)
+
+
+def add_paid_premium_risk(message, requested_on, on_date, offer_start_date, rule_book, add, facts):
+    """Premium processing already requested: USCIS must act within the guarantee period from that request."""
+    # [rules.json: premium_processing.guarantee_business_days]  (BUSINESS days)
+    guarantee_business_days = rule_book.get("premium_processing.guarantee_business_days")
+    premium_count = add_business_days(requested_on, guarantee_business_days, rule_book)
+    premium_action_by = premium_count["result_date"]
+    # [rules.json: disclaimers.premium_processing]
+    premium_disclaimer = rule_book.get("disclaimers.premium_processing")
+
+    holidays_text = ", ".join(str(day) for day in premium_count["holidays_skipped"]) or "none"
+    message += (f" Premium processing was requested on {requested_on}, so USCIS action is guaranteed within "
+                f"{guarantee_business_days} BUSINESS days, which ends {premium_action_by} (skipping weekends "
+                f"and federal holidays; holidays skipped: {holidays_text}).")
+    if premium_count["years_without_holiday_list"]:
+        message += (f" rules.json has no holiday list for {premium_count['years_without_holiday_list']}, "
+                    f"so the real date may be later.")
+    if premium_action_by >= offer_start_date:
+        days_late = calendar_days_between(offer_start_date, premium_action_by)
+        timing = (f"{days_late} calendar days after the offer start date" if days_late
+                  else "on the offer start date itself")
+        message += f" That is {timing}, so the start date may need to move."
+        level = "URGENT"
+    else:
+        message += (f" That is {calendar_days_between(premium_action_by, offer_start_date)} calendar days "
+                    f"before the offer start date.")
+        level = "WARNING"
+    if premium_action_by < on_date:
+        message += " That date has passed. If USCIS hasn't acted on your case, contact USCIS and your DSO."
     add(level, f"{message} {premium_disclaimer}", "pending_offer", premium_action_by=premium_action_by, **facts)
 
 

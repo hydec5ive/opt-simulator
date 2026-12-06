@@ -51,6 +51,9 @@ SCENARIO_TITLES = {
     "negotiate_later_start": "Negotiate a later start date",
     "wait_and_risk_offer": "Wait (no action)",
     "premium_plus_short_delay": "Premium processing + short delay",
+    # For a student who has already requested (and paid for) premium processing.
+    "keep_offer_date_premium_paid": "Keep your offer date",
+    "move_start_to_guarantee": "Move your start to the guarantee date",
     "find_job_within_20_days": "Find a job before the limit",
     "find_job_after_limit": "Find a job after the limit",
     "take_any_qualifying_employment": "Take any qualifying job",
@@ -330,8 +333,18 @@ def offer_before_card_start(profile, status):
     return []
 
 
+def premium_requested_on(profile, status):
+    """The day premium processing is (or was) requested: the student's own date if already paid, else the check date."""
+    if profile.get("premium_processing_paid"):
+        return parse_date(profile.get("premium_requested_date"))
+    return status["checked_on"]
+
+
 def premium_deadline(profile, status, rule_book):
     """Return the premium processing guarantee date (BUSINESS days), or a list of what's missing."""
+    requested_on = premium_requested_on(profile, status)
+    if requested_on is None:
+        return None, ["the date you requested premium processing"]
     if profile["opt_type"] == "stem_extension":
         # [rules.json: premium_processing.available_for_stem_extension]
         available = rule_book.get("premium_processing.available_for_stem_extension")
@@ -345,8 +358,9 @@ def premium_deadline(profile, status, rule_book):
 
     # [rules.json: premium_processing.guarantee_business_days]  (BUSINESS days)
     guarantee_business_days = rule_book.get("premium_processing.guarantee_business_days")
-    count = add_business_days(status["checked_on"], guarantee_business_days, rule_book)
+    count = add_business_days(requested_on, guarantee_business_days, rule_book)
     return {
+        "requested_on": requested_on,
         "deadline": count["result_date"],
         "guarantee_business_days": guarantee_business_days,
         "holidays_skipped": count["holidays_skipped"],
@@ -355,7 +369,8 @@ def premium_deadline(profile, status, rule_book):
 
 
 def premium_events_and_cost(profile, status, rule_book, premium):
-    """Events and the fee line for requesting premium processing on the check date."""
+    """Events and the fee line for premium processing: requested on the check date, or already paid."""
+    paid = bool(profile.get("premium_processing_paid"))
     holidays_text = ", ".join(str(day) for day in premium["holidays_skipped"]) or "none"
     detail = (f"{premium['guarantee_business_days']} BUSINESS days after the request, skipping weekends "
               f"and federal holidays (skipped: {holidays_text}).")
@@ -365,7 +380,8 @@ def premium_events_and_cost(profile, status, rule_book, premium):
     # [rules.json: disclaimers.premium_processing]
     detail += " " + rule_book.get("disclaimers.premium_processing")
     events = [
-        make_event(status["checked_on"], "Premium processing requested", OK,
+        make_event(premium["requested_on"], "Premium processing requested", OK,
+                   "The date you entered for your premium processing request." if paid else
                    "Assumes the I-907 is filed on the check date and linked to the pending I-765.",
                    kind="premium_requested"),
         make_event(premium["deadline"], "Premium guarantee date (USCIS action)", OK, detail,
@@ -373,7 +389,7 @@ def premium_events_and_cost(profile, status, rule_book, premium):
     ]
     # [rules.json: fees.premium_processing_i907]
     cost = fee_line(rule_book, "fees.premium_processing_i907", "Premium processing fee (I-907)",
-                    "added by this scenario")
+                    "already paid" if paid else "added by this scenario")
     return events, cost
 
 
@@ -413,9 +429,9 @@ def missing_estimate_items(estimate):
 # Scenarios
 # ---------------------------------------------------------------------------
 
-def scenario_pay_premium_processing(profile, status, rule_book):
-    """Premium processing requested on the check date; job start stays on the offer date."""
-    result = new_result("pay_premium_processing")
+def scenario_pay_premium_processing(profile, status, rule_book, name="pay_premium_processing"):
+    """Premium processing requested on the check date (or already requested); job start stays on the offer date."""
+    result = new_result(name)
     missing = check_pending_offer_data(profile, status)
     missing = missing or offer_before_card_start(profile, status)
     premium, premium_missing = (None, []) if missing else premium_deadline(profile, status, rule_book)
@@ -607,9 +623,9 @@ def scenario_wait_and_risk_offer(profile, status, rule_book):
     return result
 
 
-def scenario_premium_plus_short_delay(profile, status, rule_book):
-    """Premium processing on the check date, and the job start moved to the premium guarantee date."""
-    result = new_result("premium_plus_short_delay")
+def scenario_premium_plus_short_delay(profile, status, rule_book, name="premium_plus_short_delay"):
+    """Premium processing on the check date (or already requested), and the job start moved to the guarantee date."""
+    result = new_result(name)
     missing = check_pending_offer_data(profile, status)
     missing = missing or offer_before_card_start(profile, status)
     premium, premium_missing = (None, []) if missing else premium_deadline(profile, status, rule_book)
@@ -642,7 +658,7 @@ def scenario_premium_plus_short_delay(profile, status, rule_book):
     result["key_figures"]["work_start_date"] = new_start
     result["key_figures"]["job_start_date"] = new_start
     record_unemployment_gap(result, status, new_start, authorized_on=premium["deadline"])
-    result["summary"] = (f"Premium processing requested {status['checked_on']}; job start moves {days_later} "
+    result["summary"] = (f"Premium processing requested {premium['requested_on']}; job start moves {days_later} "
                          f"calendar days later, from {offer_start} to {new_start}, the premium guarantee date.")
     return result
 
@@ -1049,6 +1065,10 @@ SCENARIO_FUNCTIONS = {
     "negotiate_later_start": scenario_negotiate_later_start,
     "wait_and_risk_offer": scenario_wait_and_risk_offer,
     "premium_plus_short_delay": scenario_premium_plus_short_delay,
+    "keep_offer_date_premium_paid": lambda profile, status, rule_book: scenario_pay_premium_processing(
+        profile, status, rule_book, "keep_offer_date_premium_paid"),
+    "move_start_to_guarantee": lambda profile, status, rule_book: scenario_premium_plus_short_delay(
+        profile, status, rule_book, "move_start_to_guarantee"),
     "find_job_within_20_days": scenario_find_job_within_limit,
     "find_job_after_limit": scenario_find_job_after_limit,
     "accept_everify_employer":
