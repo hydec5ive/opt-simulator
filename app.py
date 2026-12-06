@@ -367,6 +367,15 @@ F1_ONLY_MESSAGE = ("This tool only covers OPT for F-1 students. For other visa t
                    "immigration advisor.")
 
 
+def premium_paid_note(check_date):
+    """Shown while the tool can't use a premium processing request date: the dates assume a request today."""
+    days = rules["premium_processing"]["guarantee_business_days"]["value"]
+    st.warning(f"You've already paid for premium processing, but this tool doesn't use your request date yet. "
+               f"The dates and fee below assume premium processing is requested today, on {check_date}. Your "
+               f"real guarantee date is {days} business days after the date you requested it. Confirm it with "
+               f"your DSO.", icon=":material/warning:")
+
+
 def custom_answers(check_date):
     """The form for a student's own situation. Fields appear only when they apply."""
     # The tool covers F-1 OPT only: anyone else stops here, before the rest of the form.
@@ -416,6 +425,8 @@ def custom_answers(check_date):
         if status == "pending":
             answers["premium_processing_paid"] = st.checkbox("Already paid for premium processing",
                                                              key="c_premium")
+            if answers["premium_processing_paid"]:
+                premium_paid_note(check_date)
         if status == "approved":
             answers["opt_approved_start_date"] = st.date_input("Card start date", value=None, key="c_card_start")
             answers["opt_approved_end_date"] = st.date_input("Card end date", value=None, key="c_card_end")
@@ -1144,6 +1155,8 @@ def show_plan(plan):
 
 
 with card_spot:
+    if profile.get("premium_processing_paid"):
+        premium_paid_note(check_date)
     show_plan(build_plan(status, plan_results + not_shown, profile, rules))
 
 # ---------------------------------------------------------------------------
