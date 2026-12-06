@@ -33,7 +33,7 @@ Ground rules this page follows
 """
 
 import zlib
-from datetime import datetime
+from datetime import date, datetime
 
 import streamlit as st
 
@@ -461,18 +461,29 @@ def custom_answers(check_date):
     return answers
 
 
-# One row: whose situation, which student (or the privacy note), and the check date.
+# Each mode keeps its own date: demo students default to demo_check_date (reproducible demos),
+# your own situation defaults to the real today. Re-assigning a key keeps it when its widget
+# isn't drawn (the other mode is showing), so switching back finds the date where it was left.
+for date_key, default_date in (("check_date_demo", demo_check_date), ("check_date_own", date.today())):
+    st.session_state[date_key] = st.session_state.get(date_key, default_date)
+
+# One row: whose situation, which student (or the privacy note), and the date.
 mode_col, left, right = st.columns([2, 6, 2], gap="medium")
 with mode_col:
     mode = st.radio("Whose situation?", ["A demo student", "My own situation"])
 with right:
-    check_date = st.date_input(
-        "Check date",
-        value=demo_check_date,
-        help="Defaults to demo_check_date in profiles.json, so demo results are reproducible.",
-    )
-    with st.container(key="check-date-note"):
-        st.caption("The date the tool treats as today.")
+    if mode == "A demo student":
+        check_date = st.date_input(
+            "Scenario date",
+            key="check_date_demo",
+            help="Defaults to demo_check_date in profiles.json, so demo results are reproducible.",
+        )
+        with st.container(key="check-date-note"):
+            st.caption("The date this demo student's story is set on.")
+    else:
+        with st.expander("Calculate as of a different date", expanded=False):
+            check_date = st.date_input("As of", key="check_date_own",
+                                       help="Defaults to today. Change it to plan ahead.")
 with left:
     if mode == "A demo student":
         # Arjun (profile id early_start_date) is selected by default.
