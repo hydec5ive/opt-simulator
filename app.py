@@ -479,7 +479,7 @@ with right:
             help="Defaults to demo_check_date in profiles.json, so demo results are reproducible.",
         )
         with st.container(key="check-date-note"):
-            st.caption("The date this demo student's story is set on.")
+            st.caption("The 'today' in this demo story.")
     else:
         with st.expander("Calculate as of a different date", expanded=False):
             check_date = st.date_input("As of", key="check_date_own",
@@ -608,14 +608,20 @@ def plural(count, word):
     return f"{count} {word}" if count == 1 else f"{count} {word}s"
 
 
-def next_deadline(status):
-    """The nearest upcoming deadline on or after the check date, as (date, labels), or None."""
+STEM_DEADLINE = "STEM extension filing deadline"
+
+
+def next_deadline(status, stem_designated):
+    """The nearest upcoming deadline on or after the check date, as (date, labels), or None.
+
+    Only the wording follows the STEM answer (True, None for not sure, False); the dates are the same.
+    """
     windows, opt, unemployment = status["filing_windows"], status["opt"], status["unemployment"]
     deadlines = []
     if not windows["initial_opt"].get("filed_on") and windows["initial_opt"].get("closes_on"):
         deadlines.append((windows["initial_opt"]["closes_on"], "initial OPT filing window closes"))
     if windows["stem_extension"].get("closes_on"):
-        deadlines.append((windows["stem_extension"]["closes_on"], "STEM extension filing deadline"))
+        deadlines.append((windows["stem_extension"]["closes_on"], STEM_DEADLINE))
     if opt["expiry_date"]:
         deadlines.append((opt["expiry_date"], "OPT end date"))
     if unemployment["limit_reached_on_if_still_unemployed"]:
@@ -624,7 +630,16 @@ def next_deadline(status):
     if not upcoming:
         return None
     next_date = min(deadline_date for deadline_date, _ in upcoming)
-    return next_date, " and ".join(label for deadline_date, label in upcoming if deadline_date == next_date)
+    labels = [label for deadline_date, label in upcoming if deadline_date == next_date]
+    if stem_designated is not True and STEM_DEADLINE in labels:
+        if "OPT end date" in labels:  # the usual case: the STEM window closes when OPT ends
+            labels.remove(STEM_DEADLINE)
+            if stem_designated is None:
+                labels[labels.index("OPT end date")] = ("OPT end date (also the STEM extension filing deadline, "
+                                                        "if your degree qualifies)")
+        elif stem_designated is None:
+            labels[labels.index(STEM_DEADLINE)] = f"{STEM_DEADLINE}, if your degree qualifies"
+    return next_date, " and ".join(labels)
 
 
 st.header("2. Your answer")
@@ -1088,8 +1103,8 @@ def show_plan(plan):
             for item in plan["alternatives"]:
                 plan_item(item)
         if plan["verdict"] == "no_decision":
-            upcoming = next_deadline(status)
-            st.markdown(f"Your next deadline is {upcoming[0]} ({safe_markdown(upcoming[1])})." if upcoming
+            upcoming = next_deadline(status, profile.get("stem_designated"))
+            st.markdown(f"Your next deadline is {upcoming[0]}: {safe_markdown(upcoming[1])}." if upcoming
                         else "No upcoming deadline can be worked out from the dates entered.")
         if plan["steps"]:
             with st.container(key="answer-label-steps"):
