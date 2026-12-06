@@ -77,6 +77,8 @@ svg.opt-bar { display: block; max-width: 100%; }
 /* Streamlit pairs a paragraph's 1rem bottom margin with -1rem on its container; zero both together. */
 .st-key-sources-row [data-testid="stCaptionContainer"],
 .st-key-sources-row [data-testid="stCaptionContainer"] p,
+.st-key-privacy-row [data-testid="stCaptionContainer"],
+.st-key-privacy-row [data-testid="stCaptionContainer"] p,
 .st-key-check-date-note [data-testid="stCaptionContainer"],
 .st-key-check-date-note [data-testid="stCaptionContainer"] p,
 .st-key-profile-summary [data-testid="stMarkdownContainer"],
@@ -467,6 +469,16 @@ def custom_answers(check_date):
 for date_key, default_date in (("check_date_demo", demo_check_date), ("check_date_own", date.today())):
     st.session_state[date_key] = st.session_state.get(date_key, default_date)
 
+def clear_my_answers():
+    """Reset the custom form: every field keyed c_..., and its date (back to today). Demo settings stay."""
+    for key in [key for key in st.session_state if key.startswith("c_")]:
+        del st.session_state[key]
+    # Deleting a drawn widget's key resets it only on the server: set the ones still on screen, so the
+    # browser shows the reset too. Every other field sits behind the F-1 question and comes back at its default.
+    st.session_state["c_f1"] = None
+    st.session_state["check_date_own"] = date.today()
+
+
 # One row: whose situation, which student (or the privacy note), and the date.
 mode_col, left, right = st.columns([2, 6, 2], gap="medium")
 with mode_col:
@@ -495,7 +507,9 @@ with left:
             format_func=lambda p: f"{p['name']}: {short_description(p)}",
         )
     else:
-        st.caption("Nothing you enter is saved or sent anywhere. It stays in this browser session.")
+        with st.container(horizontal=True, vertical_alignment="center", gap="medium", key="privacy-row"):
+            st.caption("Nothing you enter is saved or sent anywhere. It stays in this browser session.")
+            st.button("Clear my answers", icon=":material/restart_alt:", on_click=clear_my_answers)
 
 if mode == "My own situation":
     answers = custom_answers(check_date)
