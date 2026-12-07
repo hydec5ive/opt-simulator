@@ -127,7 +127,7 @@ ticked, the dates assume premium processing is requested today.
 The box at the top compares those two queries with the date in
 `rules.json` → `_last_reviewed`, which a person sets after verifying the
 rules (it covers only the entries marked `VERIFIED`; the box shows how
-many, e.g. "16 of 29 rules checked by a person so far").
+many, e.g. "26 of 29 rules checked by a person so far").
 
 - **Green:** nothing published after that date.
 - **Amber:** a final rule, or an eCFR amendment of 8 CFR 214.2, is dated

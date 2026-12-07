@@ -1,8 +1,8 @@
 {
   "_comment": "SINGLE SOURCE OF TRUTH for every OPT rule, fee, and deadline. No rule, fee, or duration may be hard-coded anywhere else in the application. Every entry must carry a source_url and a verified_date before the demo.",
   "_schema_version": "0.1",
-  "_last_reviewed": "2026-12-06",
-  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED (16 of 29 as of 2026-12-06); the live rule check at the top of the page shows the current count. The live check compares new government publications against this date.",
+  "_last_reviewed": "2026-12-07",
+  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED (26 of 29 as of 2026-12-07); the live rule check at the top of the page shows the current count. The live check compares new government publications against this date.",
   "_reviewer": "NOT YET ASSIGNED",
 
   "_verification_status_key": {
@@ -14,9 +14,9 @@
   "initial_opt": {
     "duration_months": {
       "value": 12,
-      "verification_status": "NEEDS_VERIFICATION",
+      "verification_status": "VERIFIED",
       "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
-      "verified_date": null,
+      "verified_date": "2026-12-07",
       "note": "Total post-completion OPT available per education level"
     },
     "unemployment_days_limit": {
@@ -28,23 +28,23 @@
     },
     "filing_window_days_before_program_end": {
       "value": 90,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
+      "verified_date": "2026-12-07",
       "note": "Earliest the I-765 may be filed, relative to the program end date"
     },
     "filing_window_days_after_program_end": {
       "value": 60,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
+      "verified_date": "2026-12-07",
       "note": "Latest the I-765 may be filed, relative to the program end date"
     },
     "days_after_dso_recommendation_to_file": {
       "value": 30,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
+      "verified_date": "2026-12-07",
       "note": "I-765 must be filed within this many days of the DSO's OPT recommendation in SEVIS"
     },
     "grace_period_days_after_opt_ends": {
@@ -66,9 +66,9 @@
   "stem_extension": {
     "duration_months": {
       "value": 24,
-      "verification_status": "NEEDS_VERIFICATION",
+      "verification_status": "VERIFIED",
       "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
-      "verified_date": null,
+      "verified_date": "2026-12-07",
       "note": "Additional months on top of initial OPT"
     },
     "total_unemployment_days_limit": {
@@ -80,37 +80,37 @@
     },
     "employer_must_be_everify": {
       "value": true,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
+      "verified_date": "2026-12-07",
       "note": "The single biggest factor in the stay-or-switch decision"
     },
     "filing_window_days_before_opt_expiry": {
       "value": 90,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
+      "verified_date": "2026-12-07",
       "note": "Earliest the extension application may be filed"
     },
     "filing_deadline_rule": {
       "value": "before_current_opt_expires",
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
+      "verified_date": "2026-12-07",
       "note": "The extension application must be filed before the current OPT end date"
     },
     "requires_training_plan_form": {
       "value": "I-983",
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
+      "verified_date": "2026-12-07",
       "note": "Mentioned in output as a requirement; the tool does not manage the form"
     },
     "reporting_interval_months": {
       "value": 6,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/stem-opt-hub",
+      "verified_date": "2026-12-07",
       "note": "Validation reporting cadence during the extension"
     }
   },
