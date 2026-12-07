@@ -86,7 +86,7 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-check-date-note { margin-top: -0.6rem; }
 .st-key-profile-summary { padding-top: 0.75rem; padding-bottom: 0.75rem; }
 .st-key-profile-summary [data-testid="stVerticalBlock"] { gap: 0.15rem; }
-.st-key-profile-summary p { line-height: 1.45; }
+.st-key-profile-summary p { line-height: 1.38; }
 .st-key-disclaimer-top [data-testid="stAlertContainer"] { padding: 0.55rem 1rem; }
 /* Live rule check: a quiet status line, not louder than the answer card. */
 .st-key-live-check { gap: 0.4rem; }
@@ -105,8 +105,8 @@ svg.opt-bar { display: block; max-width: 100%; }
     margin: -15px -15px 0.1rem -15px; width: calc(100% + 30px); max-width: none; }
 .st-key-answer-one .st-key-answer-head, .st-key-answer-several .st-key-answer-head,
 .st-key-answer-no_decision .st-key-answer-head {
-    background: #EEF1F5; border-bottom: 1px solid #D3D8E0; padding: 0.85rem 15px 0.75rem; gap: 0.2rem; }
-.st-key-answer-head h4 { font-size: 1.7rem; line-height: 1.25; padding: 0; }
+    background: #EEF1F5; border-bottom: 1px solid #D3D8E0; padding: 0.7rem 15px 0.6rem; gap: 0.2rem; }
+.st-key-answer-head h4 { font-size: 1.6rem; line-height: 1.25; padding: 0; }
 .st-key-answer-head [data-testid="stMarkdownContainer"], .st-key-answer-head [data-testid="stCaptionContainer"],
 .st-key-answer-head [data-testid="stCaptionContainer"] p { margin-bottom: 0; }
 [class*="st-key-answer-label-"] p { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia,
@@ -127,26 +127,30 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-form-missing [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
 /* ==== Design layer (display only) ==== */
 /* Page: centered column, comfortable width on large screens. */
-[data-testid="stMainBlockContainer"] { max-width: 1240px; padding-left: 2rem; padding-right: 2rem; padding-bottom: 3rem; }
+[data-testid="stMainBlockContainer"] { max-width: 1240px; padding-left: 2rem; padding-right: 2rem; padding-bottom: 3rem;
+    padding-top: 2.2rem; }
 /* Hero banner. */
 .opt-hero { background: linear-gradient(135deg, #1F2A5C 0%, #34418F 58%, #4A5BB5 100%); color: #FFFFFF;
-    border-radius: 16px; padding: 1.8rem 2rem 1.6rem; margin: 0.4rem 0 0.6rem; box-shadow: 0 10px 28px rgba(31,42,92,0.20); }
-.opt-hero .opt-kicker { font-size: 0.76rem; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.78; margin: 0 0 0.4rem; }
-.opt-hero h1.opt-title { color: #FFFFFF; font-size: 2.4rem; line-height: 1.12; margin: 0 0 0.55rem; padding: 0;
+    border-radius: 14px; padding: 0.7rem 1.5rem; margin: 0 0 0.1rem; box-shadow: 0 6px 18px rgba(31,42,92,0.18);
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; flex-wrap: wrap; }
+.opt-hero .opt-kicker { font-size: 0.76rem; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.78; margin: 0 0 0.15rem; }
+.opt-hero h1.opt-title { color: #FFFFFF; font-size: 1.75rem; line-height: 1.1; margin: 0; padding: 0;
     font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, "Times New Roman", serif; }
-.opt-hero p.opt-lede { font-size: 1.05rem; line-height: 1.55; max-width: 46rem; margin: 0 0 1rem; opacity: 0.95; }
-.opt-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.opt-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
 .opt-chip { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.3); border-radius: 999px;
-    padding: 0.28rem 0.8rem; font-size: 0.86rem; white-space: nowrap; }
+    padding: 0.22rem 0.7rem; font-size: 0.8rem; white-space: nowrap; }
+/* Streamlit's top bar: transparent, so the page can start higher without the bar covering the header. */
+[data-testid="stHeader"] { background: transparent; }
 /* Numbered section headers. */
-.opt-section { display: flex; align-items: center; gap: 0.85rem; margin: 2.2rem 0 0.6rem; padding-bottom: 0.6rem;
+.opt-section { display: flex; align-items: center; gap: 0.85rem; margin: 0.7rem 0 0.2rem; padding-bottom: 0.4rem;
     border-bottom: 1px solid #E3E7EF; }
-.opt-section .opt-num { flex: 0 0 auto; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: #34418F; color: #FFFFFF;
+.opt-section .opt-num { flex: 0 0 auto; width: 2rem; height: 2rem; border-radius: 50%; background: #34418F; color: #FFFFFF;
     display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem;
     box-shadow: 0 2px 6px rgba(52,65,143,0.3); }
 .opt-section h2.opt-section-title { margin: 0; padding: 0; font-size: 1.6rem; line-height: 1.2; color: #1B2433;
     font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, "Times New Roman", serif; }
-.opt-section .opt-section-sub { margin: 0.15rem 0 0; font-size: 0.9rem; color: #5A6478; }
+.opt-section .opt-section-sub { margin: 0; font-size: 0.9rem; color: #5A6478; }
+.opt-section .opt-section-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
 /* Small heading inside a section (e.g. "Where you stand today"). */
 .opt-subhead { display: flex; align-items: center; gap: 0.5rem; margin: 1.6rem 0 0.5rem; font-size: 1.2rem; font-weight: 600;
     color: #1B2433; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, serif; }
@@ -155,7 +159,7 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-profile-summary { border: 0 !important; padding: 0.4rem 0 !important; }
 .st-key-profile-summary [data-testid="stHorizontalBlock"] { gap: 0.9rem; }
 .st-key-profile-summary [data-testid="stColumn"] { background: #F7F8FC; border: 1px solid #E3E7EF; border-radius: 12px;
-    padding: 0.85rem 1rem; }
+    padding: 0.5rem 1rem; }
 /* Cards for tiles. */
 [class*="st-key-tile-"] { background: #FFFFFF; border: 1px solid #E3E7EF !important; border-radius: 12px !important;
     box-shadow: 0 1px 3px rgba(27,36,51,0.06); padding: 0.85rem 1rem 0.8rem !important; gap: 0.35rem; height: 100%; }
@@ -174,7 +178,7 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-answer-one, .st-key-answer-several, .st-key-answer-no_decision, .st-key-answer-none,
 .st-key-answer-cannot_work_out { border-radius: 14px !important; box-shadow: 0 6px 20px rgba(27,36,51,0.07);
     overflow: hidden; gap: 0.6rem; }
-[class*="st-key-answer-label-"] { margin-top: 0.4rem; }
+[class*="st-key-answer-label-"] { margin-top: 0.1rem; }
 /* Steps: cards with a Docket number. Streamlit pairs a 1rem margin with -1rem on its container; zero both. */
 [class*="st-key-step-"] { background: #F7F8FC; border: 1px solid #E3E7EF; border-radius: 10px;
     padding: 0.7rem 1rem 0.75rem; gap: 0.3rem !important; }
@@ -228,6 +232,7 @@ svg.opt-bar { display: block; max-width: 100%; }
 [class*="st-key-mrow-"] [data-testid="stMarkdownContainer"] p { font-size: 0.95rem; }
 /* Toggle under the live check. */
 .st-key-sources-row { padding: 0.15rem 0 0.2rem; }
+.st-key-sources-toggle { padding-top: 0.45rem; }
 /* Timelines: one full-width row per option, all on one calendar. */
 .st-key-timeline-panel { border: 1px solid #E3E7EF; border-radius: 12px; padding: 0.6rem 1rem 0.3rem; background: #FBFCFE;
     margin: 0.3rem 0 1rem; gap: 0; }
@@ -293,12 +298,8 @@ STATUS_BADGES = {  # comparator event status -> colored badge (built-in Markdown
 # ---------------------------------------------------------------------------
 
 def safe_markdown(text):
-    """Escape characters Streamlit Markdown would misread ($ starts math, [ ] start directives).
-
-    Display only: dollar amounts get thousands separators ($1780 -> $1,780).
-    """
-    text = re.sub(r"\$(\d{4,})(?![\d,])", lambda match: f"${int(match.group(1)):,}", str(text))
-    return text.replace("$", "\\$").replace("[", "\\[").replace("]", "\\]")
+    """Escape characters Streamlit Markdown would misread ($ starts math, [ ] start directives)."""
+    return str(text).replace("$", "\\$").replace("[", "\\[").replace("]", "\\]")
 
 
 def rule_status(path):
@@ -415,15 +416,15 @@ def section_header(number, title, subtitle=""):
     """A numbered section heading (display only)."""
     sub = f'<p class="opt-section-sub">{subtitle}</p>' if subtitle else ""
     st.html(f'<div class="opt-section"><div class="opt-num">{number}</div>'
-            f'<div><h2 class="opt-section-title">{title}</h2>{sub}</div></div>')
+            f'<div class="opt-section-text"><h2 class="opt-section-title">{title}</h2>{sub}</div></div>')
 
 
 hero_verified, hero_total = live_check.verified_count(rules)
 st.html(f"""<div class="opt-hero">
-  <p class="opt-kicker">F-1 OPT · Work authorization planner</p>
-  <h1 class="opt-title">OPT Timeline Simulator</h1>
-  <p class="opt-lede">Enter a student's OPT dates and job offer. See which choices keep them inside the work
-  rules, with the dates, fees and unemployment days, and why the other choices fail.</p>
+  <div class="opt-hero-text">
+    <p class="opt-kicker">F-1 OPT · Work authorization planner</p>
+    <h1 class="opt-title">OPT Timeline Simulator</h1>
+  </div>
   <div class="opt-chips">
     <span class="opt-chip">&#9878; Rules-based: no AI makes a decision</span>
     <span class="opt-chip">&#128274; Nothing you enter is saved or sent</span>
@@ -481,7 +482,10 @@ def show_rule_check():
                     if result["ok"] else "no earlier check is saved")
             st.caption(f"Couldn't reach {name}; {last}.")
 
-    with st.expander(f"What the live check found ({len(check['documents'])} documents)", icon=":material/policy:"):
+    # The expander shares its row with the sources toggle (placed by the caller), to keep the first screen short.
+    live_row = st.container(horizontal=True, vertical_alignment="top", gap="medium", key="live-row")
+    with live_row, st.expander(f"What the live check found ({len(check['documents'])} documents)",
+                               icon=":material/policy:"):
         lines = []
         if check["amendment_date"]:
             new = " · **new since verification**" if check["amendment_new"] else ""
@@ -497,16 +501,18 @@ def show_rule_check():
                      f"{fetch_time_text(fetched[s]['fetched_at'])}" for s in live_check.SOURCES if fetched[s]["ok"]]
             st.caption(f"{LIVE_TAG} source: {'; '.join(times) or 'no data'}. {PERSON_TAG} verification date: "
                        f"rules.json _last_reviewed ({safe_markdown(rules.get('_last_reviewed'))}).")
+    return live_row
 
 
 # The toggle sits under the live check, which already reads it: take its value from the session first.
 show_sources = bool(st.session_state.get("show_sources", False))
 with st.container(key="live-check"):
-    show_rule_check()
-with st.container(key="sources-row"):
+    live_row = show_rule_check()
+with live_row.container(width="content", key="sources-toggle"):
     show_sources = st.toggle("Show sources and verification", key="show_sources",
                              help="Shows where each number comes from, and whether a person has checked it.")
-    if show_sources:
+if show_sources:
+    with st.container(key="sources-row"):
         st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
                    f"{LIVE_TAG} fetched from a government API just now. No model makes any decision.")
 
@@ -668,8 +674,10 @@ with right:
         check_date = st.date_input(
             "Scenario date",
             key="check_date_demo",
-            help="The 'today' in this demo story (demo_check_date in profiles.json), so results are reproducible.",
+            help="Defaults to demo_check_date in profiles.json, so demo results are reproducible.",
         )
+        with st.container(key="check-date-note"):
+            st.caption("The 'today' in this demo story.")
     else:
         with st.popover(f"As of {st.session_state['check_date_own']}", icon=":material/event:"):
             check_date = st.date_input("Calculate as of", key="check_date_own",
@@ -1027,7 +1035,7 @@ def cell_costs(costs):
     """Differing cost lines, one per line and never summed."""
     if not costs:
         return cell("none")
-    lines = [(f"\\${cost['amount_usd']:,}" if cost["amount_usd"] is not None else "amount missing")
+    lines = [(f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing")
              + f" {safe_markdown(cost['item'])}" for cost in costs]
     sources = " · ".join(f"{cost['source']} ({cost['verification_status']})" for cost in costs)
     return {"text": "  \n".join(lines), "paths": (), "other": sources, "note": costs[0]["timing"],
@@ -1134,7 +1142,7 @@ def show_details(result):
         with st.container(key=f"detail-costs-{result['scenario']}"):
             st.markdown("**Costs**")
             for cost in result["costs"]:
-                amount = f"\\${cost['amount_usd']:,}" if cost["amount_usd"] is not None else "amount missing"
+                amount = f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing"
                 badge = verification_badge([cost["verification_status"] or "UNKNOWN"])
                 if show_sources:
                     badge = (RULE_TAG if cost["source"].startswith("rules.json") else PERSON_TAG) + " " + badge
@@ -1379,7 +1387,7 @@ def answer_tiles(plan):
     added = [cost for cost in picked["costs"] if cost.get("timing") == "added by this scenario"]
     with st.container(key="tiles-answer"):
         tile_cols = st.columns(3)
-        tile_cols[0].metric("Added fees", " + ".join(f"${cost['amount_usd']:,}" for cost in added) or "$0",
+        tile_cols[0].metric("Added fees", " + ".join(f"${cost['amount_usd']}" for cost in added) or "$0",
                             help=" · ".join(cost["source"] for cost in added) or None)
         if figures.get("work_start_date"):
             tile_cols[1].metric("Work can start", str(figures["work_start_date"]),
@@ -1400,8 +1408,6 @@ def show_plan(plan):
                 st.markdown(answer)
             if plan["answer_step"]:  # identical outcomes: the answer line is this step; its caveats go under it
                 item_notes(plan["answer_step"])
-        if plan["verdict"] == "one" and plan["picked"]:
-            answer_tiles(plan)
         if plan["alternatives"]:
             for item in plan["alternatives"]:
                 plan_item(item, icon=":green[:material/check_circle:]")
@@ -1413,12 +1419,11 @@ def show_plan(plan):
             with st.container(key="answer-label-steps"):
                 st.markdown("**What to do**" if plan["verdict"] == "one" or plan["merged"]
                             else "**Under any of these options**")
-            steps = plan["steps"]
-            if plan["verdict"] == "one" and plan["picked"] and len(steps) > 1:
-                steps = [item for item in steps if not item["text"].startswith("Unemployment days through")]
-            for number, item in enumerate(steps, 1):
+            for number, item in enumerate(plan["steps"], 1):
                 with st.container(key=f"step-{number}"):
                     plan_item(item, number, bold=True)
+        if plan["verdict"] == "one" and plan["picked"]:  # after the steps, so the first step stays on screen
+            answer_tiles(plan)
         if plan["why_not"]:
             with st.container(key="answer-label-whynot"):
                 st.markdown("**Why not the others**")
