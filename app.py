@@ -590,7 +590,7 @@ if (not status["unhandled_case"] and profile["application_status"] == "pending"
 
 # Guard: the grace period after OPT has already ended. Nothing after it is modeled,
 # so this is an unhandled case rather than a warning.
-grace_end = status["opt"]["grace_period_end_date"]
+grace_end = None if status["unhandled_case"] else status["opt"]["grace_period_end_date"]  # unhandled: no dates
 if not status["unhandled_case"] and grace_end and grace_end < check_date:
     status["unhandled_case"] = True
     status["message"] = (f"Your OPT ended on {status['opt']['expiry_date']}, and the grace period ended on "

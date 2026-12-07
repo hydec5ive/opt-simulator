@@ -331,9 +331,10 @@ def build_plan(status, results, profile, rules):
             "merged": [],
             "why_not": [], "cannot_check": [], "cannot_check_shared": False, "closing": CLOSING}
     if status.get("unhandled_case"):
-        plan.update(verdict="cannot_work_out",
-                    answer=f"{status.get('message') or 'This situation is outside what the tool models.'} "
-                           f"Speak with your DSO.")
+        message = status.get("message") or "This situation is outside what the tool models."
+        # The engine's messages usually end by pointing to the DSO already; don't say it twice.
+        answer = message if "DSO" in message else f"{message} Speak with your DSO."
+        plan.update(verdict="cannot_work_out", answer=answer, closing=CLOSING_NO_OPTION)
         return plan
     if not results:
         plan.update(verdict="no_decision",
