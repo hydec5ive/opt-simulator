@@ -1,8 +1,8 @@
 """
-Runs the status engine on all three demo profiles and prints the results so a
+Runs the status engine on every demo profile and prints the results so a
 person can check them by eye. Run it with:  python test_engine.py
 
-It also runs six quick checks:
+It also runs seven quick checks:
   A. Changing a value in rules.json (in memory only) changes the result.
   B. A profile in a rules_not_modeled situation gets the unhandled_case message.
   C. An offer that starts before the card start date gets the
@@ -11,6 +11,8 @@ It also runs six quick checks:
   E. The STEM filing window warns when it is about to close.
   F. The processing-time estimate is labeled, dated, and carries the USCIS
      caveat; an empty value fails gracefully; nothing says "will be approved".
+  G. The two added demo students: Amara breaks only the unemployment limit;
+     Tomas breaks no rule and his filing window is open.
 None of the checks modifies any file.
 """
 
@@ -199,6 +201,30 @@ def check_processing_estimate_wording(rules, profiles):
     print()
 
 
+def check_new_demo_students(rules, profiles):
+    """Check G: Amara has exactly one VIOLATION (over the limit); Tomas has none and an open window."""
+    processing_times = load_processing_times()
+    by_id = {profile["id"]: profile for profile in profiles}
+    amara = get_status(by_id["over_unemployment_limit"], CHECK_DATE, rules, processing_times)
+    tomas = get_status(by_id["not_filed_yet"], CHECK_DATE, rules, processing_times)
+    amara_violations = [risk for risk in amara["risks"] if risk["level"] == "VIOLATION"]
+    tomas_violations = [risk for risk in tomas["risks"] if risk["level"] == "VIOLATION"]
+    window = tomas["filing_windows"]["initial_opt"]
+    plan = tomas["filing_plan"]
+    amara_ok = ([risk["kind"] for risk in amara_violations] == ["unemployment_over_limit"]
+                and amara["unemployment"]["unemployment_days_used"] == 97)
+    tomas_ok = (not tomas_violations and window["state"] == "open" and str(window["closes_on"]) == "2027-04-27"
+                and plan["available"] and str(plan["earliest"]["filing_date"]) == "2026-12-01"
+                and str(plan["latest"]["filing_date"]) == "2027-04-27")
+    print(LINE)
+    print("CHECK G: the two added demo students")
+    print(f"   Amara violations: {[risk['message'] for risk in amara_violations]}")
+    print(f"   Tomas violations: {[risk['message'] for risk in tomas_violations] or 'none'}; window {window['summary']}")
+    print(f"   Tomas filing plan: {plan['message']}")
+    print(f"   {'PASS' if amara_ok and tomas_ok else 'FAIL'}")
+    print()
+
+
 if __name__ == "__main__":
     rules = load_rules()
     profiles = load_profiles()
@@ -212,3 +238,4 @@ if __name__ == "__main__":
     check_unemployment_projection(rules, profiles)
     check_stem_window_closing_warning(rules, profiles)
     check_processing_estimate_wording(rules, profiles)
+    check_new_demo_students(rules, profiles)

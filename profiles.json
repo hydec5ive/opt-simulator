@@ -133,6 +133,82 @@
         "accept_non_everify_employer",
         "switch_employers_later"
       ]
+    },
+
+    {
+      "id": "over_unemployment_limit",
+      "name": "Amara Okafor",
+      "age": 23,
+      "demonstrates": "THE RULE ALREADY BROKEN. On OPT, already over the unemployment limit. Shows the red answer card: no options to compare, only the rule that is already broken and a pointer to the DSO.",
+
+      "degree_level": "bachelors",
+      "major": "Psychology",
+      "stem_designated": false,
+      "program_end_date": "2026-05-15",
+
+      "opt_type": "initial",
+      "application_status": "approved",
+      "application_filed_date": "2026-03-10",
+      "biometrics_date": "2026-03-24",
+      "processing_began_date": "2026-03-12",
+      "service_center": "Service Center Operations (SCOPS)",
+      "filed_online": true,
+      "premium_processing_paid": false,
+
+      "opt_requested_start_date": "2026-06-01",
+      "opt_approved_start_date": "2026-06-01",
+      "opt_approved_end_date": "2027-05-31",
+
+      "employment_status": "unemployed",
+      "current_employer": null,
+      "employer_everify": null,
+      "last_employment_end_date": "2026-08-26",
+      "unemployment_days_used": 97,
+      "unemployment_days_as_of": "2026-12-01",
+      "_unemployment_note": "Worked from the card start (2026-06-01) to 2026-08-26, then unemployed 2026-08-27 through 2026-12-01: 97 calendar days, over the 90-day limit.",
+
+      "scenarios_to_test": [
+        "find_job_within_20_days",
+        "find_job_after_limit",
+        "take_any_qualifying_employment"
+      ]
+    },
+
+    {
+      "id": "not_filed_yet",
+      "name": "Tomas Lindqvist",
+      "age": 22,
+      "demonstrates": "THE FILING DATE CHOICE. Graduating soon, hasn't filed yet. Shows the open filing window and compares filing now with filing on the last allowed day, against an accepted job offer.",
+
+      "degree_level": "bachelors",
+      "major": "Finance",
+      "stem_designated": false,
+      "program_end_date": "2027-02-26",
+
+      "opt_type": "initial",
+      "application_status": "not_filed",
+      "application_filed_date": null,
+      "biometrics_date": null,
+      "processing_began_date": null,
+      "service_center": "Service Center Operations (SCOPS)",
+      "filed_online": true,
+      "premium_processing_paid": false,
+
+      "opt_requested_start_date": "2027-04-26",
+      "opt_approved_start_date": null,
+      "opt_approved_end_date": null,
+
+      "employment_status": "offer_accepted",
+      "current_employer": "Bayside Capital Partners",
+      "employer_everify": true,
+      "offer_start_date": "2027-06-14",
+      "unemployment_days_used": 0,
+      "unemployment_days_as_of": "2026-12-01",
+
+      "scenarios_to_test": [
+        "file_now",
+        "file_at_window_close"
+      ]
     }
 
   ]

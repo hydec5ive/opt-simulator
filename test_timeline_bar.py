@@ -85,6 +85,9 @@ def check_svg():
     for profile_id in PROFILES:
         profile, limit_date, results = run(profile_id)
         dates = bar_range(results, profile, limit_date, False)
+        if dates is None:  # no option can be evaluated (e.g. already over the limit): the page draws no bars
+            lines.append(f"{profile['name']}: no bars (no option can be evaluated)")
+            continue
         for index, result in enumerate(results):
             svg = bar_svg(result, profile, dates, limit_date, False, index)
             ok = svg.count("<svg") == 1 and f"{dates[0]} to {dates[1]}" in svg and 'role="img"' in svg
@@ -107,6 +110,17 @@ def check_merge_and_end():
     report("F: merged marker; OPT end past the scale", lines, passed)
 
 
+def check_new_demo_students():
+    _, amara_limit, amara = run("over_unemployment_limit")
+    tomas_profile, tomas_limit, tomas = run("not_filed_yet")
+    amara_range = bar_range(amara, PROFILES["over_unemployment_limit"], amara_limit, False)
+    tomas_range = bar_range(tomas, tomas_profile, tomas_limit, False)
+    svgs = [bar_svg(result, tomas_profile, tomas_range, tomas_limit, False, i) for i, result in enumerate(tomas)]
+    lines = [f"Amara range: {amara_range} (no bars drawn)", f"Tomas range: {tomas_range}, {len(svgs)} bars"]
+    passed = amara_range is None and tomas_range is not None and len(svgs) == 2 and all('role="img"' in s for s in svgs)
+    report("G: added students (Amara no bars, Tomas two)", lines, passed)
+
+
 if __name__ == "__main__":
     check_kinds()
     check_arjun()
@@ -114,4 +128,5 @@ if __name__ == "__main__":
     check_daniel()
     check_svg()
     check_merge_and_end()
+    check_new_demo_students()
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

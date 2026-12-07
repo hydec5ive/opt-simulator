@@ -107,7 +107,8 @@ def print_details(comparison):
 
 def check_neutral_wording(comparisons):
     """Check that nothing in the comparator output ranks scenarios or gives advice."""
-    all_text = str(comparisons)
+    # "DSO / OPT recommendation" (and "No recommendation date") name a SEVIS step, not advice.
+    all_text = re.sub(r"\b(DSO|OPT|No) recommendation", "", str(comparisons))
     found = sorted(set(match.lower() for match in re.findall(WORDS_NOT_ALLOWED, all_text, re.IGNORECASE)))
     print("=" * 78)
     print("CHECK: comparator output uses no ranking or advice words")
@@ -170,6 +171,27 @@ def check_negotiate_violation():
     print()
 
 
+def check_new_demo_students():
+    """Check: Tomas compares filing now with the last day; Amara's options name the over-limit count."""
+    by_id = {profile["id"]: profile for profile in load_profiles()}
+    tomas = {s["scenario"]: s for s in compare_scenarios(by_id["not_filed_yet"])["scenarios"]}
+    amara = compare_scenarios(by_id["over_unemployment_limit"])["scenarios"]
+    now, last = tomas["file_now"], tomas["file_at_window_close"]
+    tomas_ok = (now["evaluable"] and last["evaluable"]
+                and str(now["key_figures"]["filing_date"]) == "2026-12-01"
+                and str(last["key_figures"]["filing_date"]) == "2027-04-27"
+                and not any(e["status"] == "violation" for e in now["events"])
+                and any(e["status"] == "violation" for e in last["events"]))
+    amara_ok = all(not s["evaluable"] and "over the 90-day limit" in str(s["missing_data"]) for s in amara)
+    print("=" * 78)
+    print("CHECK: the two added demo students")
+    print(f"   Tomas file_now: {now['summary']}")
+    print(f"   Tomas file_at_window_close: {last['summary']}")
+    print(f"   Amara: {[s['missing_data'] for s in amara]}")
+    print(f"   {'PASS' if tomas_ok and amara_ok else 'FAIL'}")
+    print()
+
+
 if __name__ == "__main__":
     comparisons = []
     for profile in load_profiles():
@@ -181,3 +203,4 @@ if __name__ == "__main__":
     check_switch_with_test_dates()
     check_negotiate_violation()
     check_neutral_wording(comparisons)
+    check_new_demo_students()

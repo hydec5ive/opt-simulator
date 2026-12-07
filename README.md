@@ -206,7 +206,7 @@ it. The engine and comparator are the same ones the demo students use.
 |---|---|
 | `rules.json` | Every OPT rule, fee and deadline, each with a source URL and verification status. **No rule is hard-coded in the code.** Change a number here and the app's answers change. |
 | `processing_times.json` | USCIS processing time, entered by hand. Their API blocks automated requests, so we chose verified manual entry over scraping. |
-| `profiles.json` | Three demo students, each exercising a different use case |
+| `profiles.json` | Five demo students, each exercising a different use case |
 | `custom_profile.py` | Turns a student's own answers into a profile, picks the scenarios that fit, and shows what each "not sure" answer changes |
 | `engine.py` | Where a student stands today: dates, unemployment days, eligibility, risks |
 | `comparator.py` | What happens under each scenario, with timelines and itemized costs |

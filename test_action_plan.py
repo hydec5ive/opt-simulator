@@ -222,6 +222,22 @@ def check_matrix_matches_card():
     report("H: matrix outcome and card use the same check", lines, passed)
 
 
+def check_new_demo_students():
+    amara, tomas = card("over_unemployment_limit"), card("not_filed_yet")
+    tomas_steps = [item["text"] for item in tomas["steps"]]
+    lines = [f"Amara: {amara['verdict']} | {amara['answer']} | {amara['closing']} | steps {len(amara['steps'])}",
+             f"Tomas: {tomas['verdict']}, picked {tomas['picked']} | {tomas['answer']}",
+             f"Tomas steps: {tomas_steps}",
+             f"Tomas why not: {[item['text'] for item in tomas['why_not']]}"]
+    passed = (amara["verdict"] == "violation" and amara["closing"] == CLOSING_NO_OPTION and not amara["steps"]
+              and amara["answer"] == ("Your situation already breaks a rule: you have used 97 unemployment "
+                                      "days, over the 90-day limit.")
+              and tomas["verdict"] == "one" and tomas["picked"] == "file_now" and tomas["closing"] == CLOSING
+              and "Unemployment days through 2027-06-14: 49 of 90." in tomas_steps
+              and len(tomas["why_not"]) == 1)
+    report("I: added students (Amara red card, Tomas files now)", lines, passed)
+
+
 if __name__ == "__main__":
     check_verdicts()
     check_advice_words()
@@ -231,4 +247,5 @@ if __name__ == "__main__":
     check_refinements()
     check_merge_and_fees()
     check_matrix_matches_card()
+    check_new_demo_students()
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

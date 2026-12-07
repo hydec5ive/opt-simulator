@@ -175,7 +175,9 @@ def job_step(result, status, profile, rules):
 def unemployment_step(result, profile):
     figures = result.get("key_figures", {})
     used, limit = figures.get("unemployment_days_used"), figures.get("unemployment_days_limit")
-    through = figures.get("work_start_date") or figures.get("job_start_date")
+    # The count runs to the day work can start: the later of the approval date and the job start.
+    dates = [as_date(figures.get(key)) for key in ("work_start_date", "job_start_date")]
+    through = max((day for day in dates if day is not None), default=None)
     if used is None or limit is None or through is None:
         return None
     return step(f"Unemployment days through {through}: {used} of {limit}.", [unemployment_path(profile)],
