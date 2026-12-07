@@ -24,22 +24,34 @@ from html import escape
 # Palette (see .streamlit/config.toml for the page theme).
 INK = "#1B2433"
 DOCKET = "#34418F"
+DOCKET_LIGHT = "#7C8BE0"
 SLATE = "#5B6577"
-RULE = "#D3D8E0"
-AUTHORIZED = "#C5CBE6"     # authorized time: from when work can start to the end of authorized work
+MUTED = "#8A93A6"
+RULE = "#E6E9F2"           # the empty track
+GRID = "#EEF1F6"
+AUTHORIZED = "#BFC7EE"     # authorized time (kept for reference; drawn as a gradient)
+APPROVAL = "#0F766E"       # approval date (guarantee or ESTIMATE)
 OVERSHOOT = "#B7791F"      # warning amber, hatched: work starts after the offer start
-VIOLATION = "#A3161A"      # violation red, solid: the comparator marked a violation here
+VIOLATION = "#A3161A"      # violation red, striped: the comparator marked a violation here
 
-WIDTH, HEIGHT = 250, 94
-LEFT, RIGHT = 10, WIDTH - 10
-TRACK_Y = 26
+WIDTH, HEIGHT = 760, 104   # drawn full width, one row per option, so text stays readable
+LEFT, RIGHT = 14, WIDTH - 26
+TRACK_Y = 60
+TRACK_H = 12               # track thickness (display only)
+PILL_H = 17
+PILL_ROWS = (TRACK_Y - 30, TRACK_Y - 51)   # top edge of each tag row, nearest the track first
 MIN_RANGE_DAYS = 14
 MERGE_MOVE_DAYS = 5        # a job start moved fewer days than this is drawn as one marker...
-MERGE_PIXELS = 14          # ...and so is one whose two triangles would overlap on this bar's scale
+MERGE_PIXELS = 14          # ...and so is one whose two markers would overlap on this bar's scale
 
-LEGEND = ("◆ today · ▼ job start · ▽ original start (moved) · ● approval date (guarantee or ESTIMATE) · "
-          "■ filing date · pale blue: authorized time, ending at ▮ or, past the scale, at › · "
-          "hatched amber: work starts after the offer start · solid red: a rule is broken")
+LEGEND = ("**Tags** above the timeline name each date: **Today**, **Job** (job start; a dashed tag is the original "
+          "start before it moved), **Approval** (premium guarantee or normal-processing ESTIMATE), **Filed**, and "
+          "**End** (end of authorized work).  \n"
+          "**Blue band:** authorized time, from when work can start. An arrow at the right means it continues past "
+          "the scale.  \n"
+          "**Striped amber:** work starts after the offer start.  **Striped red:** a rule is broken.  \n"
+          "Every option for a student uses the same calendar, so you can compare them top to bottom. Hover any tag "
+          "or band for its exact date.")
 
 
 def parse(value):
@@ -197,32 +209,115 @@ def range_text(start, end):
     return f"{start} to {end} ({range_size(start, end)})"
 
 
+TAG_STYLE = {  # kind -> (tag fill, tag text, tag border or None, tag word)
+    "today": (INK, "#FFFFFF", None, "Today"),
+    "job": (DOCKET, "#FFFFFF", None, "Job"),
+    "original": ("#FFFFFF", DOCKET, DOCKET, "Original"),
+    "approval": (APPROVAL, "#FFFFFF", None, "Approval"),
+    "filed": (SLATE, "#FFFFFF", None, "Filed"),
+    "end": ("#FFFFFF", DOCKET, DOCKET, "End"),
+}
+
+
 def shape_svg(kind, x, y):
-    """SVG for one marker shape centered at (x, y)."""
+    """SVG for the dot on the track at (x, y), in the tag's color, with a white ring."""
+    fill, _, border, _ = TAG_STYLE.get(kind, TAG_STYLE["end"])
     if kind == "today":
-        return f'<path d="M{x} {y - 6} L{x + 6} {y} L{x} {y + 6} L{x - 6} {y} Z" fill="{INK}"/>'
-    if kind in ("job", "original"):
-        # Above the track, pointing down at its date, so it stays visible on the same day as approval.
-        tip = y - 5
-        fill = INK if kind == "job" else "#FFFFFF"
-        return (f'<path d="M{x} {tip} L{x + 6} {tip - 11} L{x - 6} {tip - 11} Z" fill="{fill}" '
-                f'stroke="{INK}" stroke-width="1.5"/>')
-    if kind == "approval":
-        return f'<circle cx="{x}" cy="{y}" r="5.5" fill="{DOCKET}" stroke="#FFFFFF" stroke-width="1.5"/>'
+        return (f'<circle cx="{x}" cy="{y}" r="9" fill="{INK}" opacity="0.12"/>'
+                f'<circle cx="{x}" cy="{y}" r="5" fill="{INK}" stroke="#FFFFFF" stroke-width="2"/>')
+    if kind == "end":
+        return f'<rect x="{x - 2.5}" y="{y - 10}" width="5" height="20" rx="2.5" fill="{DOCKET}" stroke="#FFFFFF" stroke-width="1.5"/>'
+    if kind == "original":
+        return (f'<circle cx="{x}" cy="{y}" r="5" fill="#FFFFFF" stroke="{DOCKET}" stroke-width="2" '
+                f'stroke-dasharray="2 1.6"/>')
     if kind == "filed":
-        return f'<rect x="{x - 5}" y="{y - 5}" width="10" height="10" fill="{SLATE}"/>'
-    return f'<rect x="{x - 2}" y="{y - 8}" width="4" height="16" fill="{DOCKET}"/>'  # end of authorized work
+        return f'<rect x="{x - 5}" y="{y - 5}" width="10" height="10" rx="2" fill="{fill}" stroke="#FFFFFF" stroke-width="2"/>'
+    return f'<circle cx="{x}" cy="{y}" r="6" fill="{fill}" stroke="#FFFFFF" stroke-width="2.5"/>'
+
+
+def tag_text(kind, label):
+    """The tag's words: the marker's own label, capitalized (e.g. 'Job (+2 days)')."""
+    return label[:1].upper() + label[1:] if label else TAG_STYLE.get(kind, TAG_STYLE["end"])[3]
+
+
+def tag_svg(kind, text, left, top, x):
+    """A rounded tag with its stem down to the track at x."""
+    fill, color, border, _ = TAG_STYLE.get(kind, TAG_STYLE["end"])
+    width = tag_width(text)
+    stroke = f' stroke="{border}" stroke-width="1.2"' + (' stroke-dasharray="3 2"' if kind == "original" else "") \
+        if border else ""
+    stem_top = top + PILL_H
+    return (f'<line x1="{x}" y1="{stem_top}" x2="{x}" y2="{TRACK_Y - 6}" stroke="{fill if not border else border}" '
+            f'stroke-width="1.2" opacity="0.55"/>'
+            f'<rect x="{left}" y="{top}" width="{width}" height="{PILL_H}" rx="{PILL_H / 2}" fill="{fill}"{stroke}/>'
+            f'<text x="{left + width / 2}" y="{top + 12.2}" font-size="10.5" font-weight="700" fill="{color}" '
+            f'text-anchor="middle" letter-spacing="0.2">{escape(text)}</text>')
+
+
+def tag_width(text):
+    return round(len(text) * 6.1 + 18, 1)
+
+
+def month_ticks(start, end):
+    """(date, label) ticks for the axis: months for short ranges, years for long ones (display only)."""
+    days = (end - start).days
+    ticks = []
+    if days > 540:
+        for year in range(start.year + 1, end.year + 1):
+            ticks.append((date(year, 1, 1), str(year)))
+        return ticks
+    year, month = start.year, start.month
+    while True:
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
+        day = date(year, month, 1)
+        if day >= end:
+            break
+        label = day.strftime("%b")
+        if month == 1:
+            label += f" \u2019{str(year)[2:]}"
+        ticks.append((day, label))
+    if days < 45:  # a few weeks: weekly-ish ticks read better than one month line
+        ticks = []
+        step = 7
+        day = start + timedelta(days=step)
+        while day < end:
+            ticks.append((day, day.strftime("%b %-d")))
+            day += timedelta(days=step)
+    if len(ticks) > 12:
+        ticks = ticks[::2]
+    return ticks
 
 
 def bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid):
     """One scenario's bar as an SVG string, with tooltips and an aria-label summary."""
     start, end = bar_dates
     total = (end - start).days or 1
+    half = TRACK_H / 2
 
     def x_of(day):
         return round(LEFT + (RIGHT - LEFT) * min(max((day - start).days, 0), total) / total, 1)
 
-    parts = [f'<rect x="{LEFT}" y="{TRACK_Y - 3}" width="{RIGHT - LEFT}" height="6" rx="1" fill="{RULE}"/>']
+    defs = (f'<defs>'
+            f'<linearGradient id="auth-{uid}" x1="0" x2="1" y1="0" y2="0">'
+            f'<stop offset="0" stop-color="{DOCKET_LIGHT}"/><stop offset="1" stop-color="{DOCKET}"/></linearGradient>'
+            f'<pattern id="stripe-red-{uid}" width="6" height="6" patternUnits="userSpaceOnUse" '
+            f'patternTransform="rotate(45)"><rect width="6" height="6" fill="{VIOLATION}"/>'
+            f'<rect width="2.2" height="6" fill="#C9393D"/></pattern>'
+            f'<pattern id="hatch-{uid}" width="6" height="6" patternUnits="userSpaceOnUse" '
+            f'patternTransform="rotate(45)"><rect width="6" height="6" fill="#FBF1D3"/>'
+            f'<rect width="2.6" height="6" fill="{OVERSHOOT}"/></pattern>'
+            f'</defs>')
+
+    parts = []
+    # Calendar grid and axis labels.
+    for day, text in month_ticks(start, end):
+        x = x_of(day)
+        parts.append(f'<line x1="{x}" y1="{TRACK_Y - 14}" x2="{x}" y2="{TRACK_Y + 14}" stroke="{GRID}" stroke-width="1"/>')
+        parts.append(f'<text x="{x}" y="{TRACK_Y + 27}" font-size="11" fill="{MUTED}" text-anchor="middle">{text}</text>')
+    parts.append(f'<rect x="{LEFT}" y="{TRACK_Y - half}" width="{RIGHT - LEFT}" height="{TRACK_H}" rx="{half}" '
+                 f'fill="{RULE}"/>')
     spoken = []
 
     # Authorized time, so the track after work can start reads as time remaining, not as nothing.
@@ -231,62 +326,71 @@ def bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid):
     extra_markers = []
     if end_event and begins and begins < end and end_event["date"] > start:
         x1, x2 = x_of(max(begins, start)), x_of(min(end_event["date"], end))
-        parts.append(f'<rect x="{x1}" y="{TRACK_Y - 3}" width="{max(x2 - x1, 1)}" height="6" '
-                     f'fill="{AUTHORIZED}"><title>Authorized time on this path: {begins} to '
+        parts.append(f'<rect x="{x1}" y="{TRACK_Y - half}" width="{max(x2 - x1, 1)}" height="{TRACK_H}" '
+                     f'rx="{half}" fill="url(#auth-{uid})"><title>Authorized time on this path: {begins} to '
                      f'{end_event["date"]}</title></rect>')
         if end_event["date"] > end:
-            # Past the scale: an arrow at the right end, and the real end date on its own line.
-            parts.append(f'<path d="M{RIGHT - 1} {TRACK_Y - 6} L{RIGHT + 7} {TRACK_Y} L{RIGHT - 1} {TRACK_Y + 6} Z" '
-                         f'fill="{DOCKET}"><title>{escape(end_event["label"])}: {end_event["date"]}</title></path>')
-            parts.append(f'<text x="{RIGHT + 7}" y="{TRACK_Y + 48}" font-size="10.5" fill="{DOCKET}" '
+            # Past the scale: a chevron at the right end, and the real end date in words.
+            parts.append(f'<path d="M{RIGHT + 2} {TRACK_Y - 7} L{RIGHT + 11} {TRACK_Y} L{RIGHT + 2} {TRACK_Y + 7}" '
+                         f'fill="none" stroke="{DOCKET}" stroke-width="2.4" stroke-linecap="round" '
+                         f'stroke-linejoin="round"><title>{escape(end_event["label"])}: {end_event["date"]}</title></path>')
+            parts.append(f'<text x="{RIGHT + 11}" y="{HEIGHT - 4}" font-size="11" font-weight="700" fill="{DOCKET}" '
                          f'text-anchor="end">{escape(end_event["label"])} {end_event["date"]} ›</text>')
             spoken.append(f"{end_event['label']}: {end_event['date']}, past the end of this scale")
         elif not show_authorization:
             extra_markers.append((end_event["date"], "end", "end", end_event["label"]))
 
     shaded = stretch(result, profile, limit_date)  # end None = runs to the bar's end
+    open_end_x = None
     if shaded:
         s_start, s_end, violation, tooltip = shaded
         x1, x2 = x_of(s_start), x_of(s_end or end)
-        fill = VIOLATION if violation else f"url(#hatch-{uid})"
-        parts.append(f'<rect x="{x1}" y="{TRACK_Y - 6}" width="{max(x2 - x1, 3)}" height="12" fill="{fill}">'
-                     f'<title>{escape(tooltip)}</title></rect>')
-        if s_end is None:  # open-ended: no marker ends it, so it gets its own label
-            parts.append(f'<text x="{x2}" y="{TRACK_Y - 10}" font-size="11.5" fill="{VIOLATION}" '
-                         f'text-anchor="end">over limit</text>')
+        fill = f"url(#stripe-red-{uid})" if violation else f"url(#hatch-{uid})"
+        parts.append(f'<rect x="{x1}" y="{TRACK_Y - half - 2}" width="{max(x2 - x1, 5)}" height="{TRACK_H + 4}" '
+                     f'rx="{half + 2}" fill="{fill}"><title>{escape(tooltip)}</title></rect>')
+        if s_end is None:  # open-ended: no marker ends it, so it gets its own tag (placed with the others below)
+            open_end_x = x2
         spoken.append(tooltip)
 
-    # Merge a moved start into one marker when the two triangles would overlap at this scale.
+    # Merge a moved start into one marker when the two markers would overlap at this scale.
     merge_days = max(MERGE_MOVE_DAYS, int(MERGE_PIXELS * total / (RIGHT - LEFT)) + 1)
     markers = sorted(marker_dates(result, profile, show_authorization, merge_days) + extra_markers,
                      key=lambda marker: marker[0])
-    label_rows = [[], []]  # (left, right) spans already used by labels in each row
+    used_rows = [[] for _ in PILL_ROWS]  # (left, right) spans already used by tags in each row
+    dots, tags = [], []
     for day, shape, label, title in markers:
         x = x_of(day)
-        parts.append(f'<g>{shape_svg(shape, x, TRACK_Y)}<title>{escape(title)}: {day}</title></g>')
+        dots.append(f'<g>{shape_svg(shape, x, TRACK_Y)}<title>{escape(title)}: {day}</title></g>')
         spoken.append(f"{title}: {day}")
-        # Labels under the track; a label that would overlap an earlier one drops to a second line.
-        anchor = "start" if x < LEFT + 20 else "end" if x > RIGHT - 20 else "middle"
-        width = len(label) * 6.2 + 6  # rough width at this font size, with a gap
-        left = x if anchor == "start" else x - width if anchor == "end" else x - width / 2
-        span = (left, left + width)
-        free = [row for row in (0, 1) if all(span[1] <= used[0] or span[0] >= used[1] for used in label_rows[row])]
+        # Tags above the track, centered on the date but kept inside the card; a crowded tag moves up a row.
+        text = tag_text(shape, label)
+        width = tag_width(text)
+        left = min(max(x - width / 2, 2), WIDTH - 2 - width)
+        span = (left - 3, left + width + 3)
+        free = [row for row in range(len(PILL_ROWS))
+                if all(span[1] <= used[0] or span[0] >= used[1] for used in used_rows[row])]
         if not free:
-            continue  # both lines taken here; the tooltip and the details still name it
+            continue  # both rows taken here; the dot, its tooltip and the details still name it
         row = free[0]
-        label_rows[row].append(span)
-        parts.append(f'<text x="{x}" y="{TRACK_Y + 20 + row * 12}" font-size="11.5" fill="{INK}" '
-                     f'text-anchor="{anchor}">{label}</text>')
-
-    # The range, at the ends of the bar, so no one compares two students' bars as if on one scale.
-    parts.append(f'<text x="{LEFT}" y="{HEIGHT - 3}" font-size="10.5" fill="{SLATE}">{start}</text>')
-    parts.append(f'<text x="{RIGHT}" y="{HEIGHT - 3}" font-size="10.5" fill="{SLATE}" text-anchor="end">{end}</text>')
-    parts.append(f'<text x="{(LEFT + RIGHT) / 2}" y="{HEIGHT - 3}" font-size="10.5" fill="{SLATE}" '
-                 f'text-anchor="middle">{(end - start).days} days</text>')
+        used_rows[row].append(span)
+        tags.append(f'<g>{tag_svg(shape, text, left, PILL_ROWS[row], x)}<title>{escape(title)}: {day}</title></g>')
+    if open_end_x is not None:  # the "Over limit" tag, right-aligned to where the red stretch runs off the scale
+        text = "Over limit"
+        width = tag_width(text)
+        left = min(open_end_x - width, WIDTH - 2 - width)
+        span = (left - 3, left + width + 3)
+        for row in range(len(PILL_ROWS)):
+            if all(span[1] <= used[0] or span[0] >= used[1] for used in used_rows[row]):
+                used_rows[row].append(span)
+                top = PILL_ROWS[row]
+                tags.append(f'<line x1="{open_end_x - 6}" y1="{top + PILL_H}" x2="{open_end_x - 6}" y2="{TRACK_Y - 8}" '
+                            f'stroke="{VIOLATION}" stroke-width="1.2" opacity="0.55"/>'
+                            f'<rect x="{left}" y="{top}" width="{width}" height="{PILL_H}" rx="{PILL_H / 2}" '
+                            f'fill="{VIOLATION}"/><text x="{left + width / 2}" y="{top + 12.2}" font-size="10.5" '
+                            f'font-weight="700" fill="#FFFFFF" text-anchor="middle">{text}</text>')
+                break
+    parts += tags + dots  # dots last, so they sit on top of the stems
 
     label = escape(f"Timeline for {result['title']}, {range_text(start, end)}. " + "; ".join(spoken))
-    defs = (f'<defs><pattern id="hatch-{uid}" width="5" height="5" patternUnits="userSpaceOnUse" '
-            f'patternTransform="rotate(45)"><rect width="5" height="5" fill="#FFFFFF"/>'
-            f'<rect width="2.6" height="5" fill="{OVERSHOOT}"/></pattern></defs>')
     return (f'<svg class="opt-bar" viewBox="0 0 {WIDTH} {HEIGHT}" width="100%" role="img" aria-label="{label}" '
             f'xmlns="http://www.w3.org/2000/svg" font-family="inherit">{defs}{"".join(parts)}</svg>')

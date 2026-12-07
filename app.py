@@ -32,6 +32,7 @@ Ground rules this page follows
   student enters is saved or sent.
 """
 
+import re
 import zlib
 from datetime import date, datetime
 
@@ -57,7 +58,6 @@ PAGE_CSS = """
     border-top: 1px solid #D3D8E0; padding: 0.5rem 0.4rem 0.55rem; }
 [class*="st-key-mrow-a-"] { background: #F7F8FA; }
 .st-key-mdetails { border-top: 2px solid #1B2433; padding: 0.6rem 0.4rem 0; }
-[class*="st-key-vsum-"] { border-left: 3px solid #A3161A; padding-left: 0.5rem; }
 .st-key-moutcome p { font-size: 0.95rem; }
 [class*="st-key-headline-"] [data-testid="stAlertContainer"] { border-left: 5px solid currentColor; }
 /* URGENT gets its own orange box; Streamlit's st.warning alone is the WARNING yellow. */
@@ -125,6 +125,149 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-form-missing ul { margin: 0; padding-left: 1.25rem; }
 .st-key-form-missing li { margin: 0; padding: 0; }
 .st-key-form-missing [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+/* ==== Design layer (display only) ==== */
+/* Page: centered column, comfortable width on large screens. */
+[data-testid="stMainBlockContainer"] { max-width: 1240px; padding-left: 2rem; padding-right: 2rem; padding-bottom: 3rem; }
+/* Hero banner. */
+.opt-hero { background: linear-gradient(135deg, #1F2A5C 0%, #34418F 58%, #4A5BB5 100%); color: #FFFFFF;
+    border-radius: 16px; padding: 1.8rem 2rem 1.6rem; margin: 0.4rem 0 0.6rem; box-shadow: 0 10px 28px rgba(31,42,92,0.20); }
+.opt-hero .opt-kicker { font-size: 0.76rem; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.78; margin: 0 0 0.4rem; }
+.opt-hero h1.opt-title { color: #FFFFFF; font-size: 2.4rem; line-height: 1.12; margin: 0 0 0.55rem; padding: 0;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, "Times New Roman", serif; }
+.opt-hero p.opt-lede { font-size: 1.05rem; line-height: 1.55; max-width: 46rem; margin: 0 0 1rem; opacity: 0.95; }
+.opt-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.opt-chip { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.3); border-radius: 999px;
+    padding: 0.28rem 0.8rem; font-size: 0.86rem; white-space: nowrap; }
+/* Numbered section headers. */
+.opt-section { display: flex; align-items: center; gap: 0.85rem; margin: 2.2rem 0 0.6rem; padding-bottom: 0.6rem;
+    border-bottom: 1px solid #E3E7EF; }
+.opt-section .opt-num { flex: 0 0 auto; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: #34418F; color: #FFFFFF;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem;
+    box-shadow: 0 2px 6px rgba(52,65,143,0.3); }
+.opt-section h2.opt-section-title { margin: 0; padding: 0; font-size: 1.6rem; line-height: 1.2; color: #1B2433;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, "Times New Roman", serif; }
+.opt-section .opt-section-sub { margin: 0.15rem 0 0; font-size: 0.9rem; color: #5A6478; }
+/* Small heading inside a section (e.g. "Where you stand today"). */
+.opt-subhead { display: flex; align-items: center; gap: 0.5rem; margin: 1.6rem 0 0.5rem; font-size: 1.2rem; font-weight: 600;
+    color: #1B2433; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, Cambria, serif; }
+.opt-subhead .opt-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #34418F; }
+/* Student summary: three soft cards. */
+.st-key-profile-summary { border: 0 !important; padding: 0.4rem 0 !important; }
+.st-key-profile-summary [data-testid="stHorizontalBlock"] { gap: 0.9rem; }
+.st-key-profile-summary [data-testid="stColumn"] { background: #F7F8FC; border: 1px solid #E3E7EF; border-radius: 12px;
+    padding: 0.85rem 1rem; }
+/* Cards for tiles. */
+[class*="st-key-tile-"] { background: #FFFFFF; border: 1px solid #E3E7EF !important; border-radius: 12px !important;
+    box-shadow: 0 1px 3px rgba(27,36,51,0.06); padding: 0.85rem 1rem 0.8rem !important; gap: 0.35rem; height: 100%; }
+[class*="st-key-tile-"] [data-testid="stMetricValue"] { font-size: 1.55rem; color: #1B2433; }
+[class*="st-key-tile-"] [data-testid="stMetricLabel"] p, .st-key-tiles-answer [data-testid="stMetricLabel"] p {
+    font-size: 0.78rem; color: #5A6478; text-transform: uppercase; letter-spacing: 0.05em; }
+[class*="st-key-tile-"] [data-testid="stCaptionContainer"], [class*="st-key-tile-"] [data-testid="stCaptionContainer"] p {
+    margin-bottom: 0; }
+[class*="st-key-tile-"] [data-testid="stProgress"] > div > div { height: 0.5rem; border-radius: 999px; }
+.st-key-tiles-glance [data-testid="stHorizontalBlock"], .st-key-tiles-answer [data-testid="stHorizontalBlock"] { gap: 0.9rem; }
+.st-key-tiles-answer { margin: 0.5rem 0 0.4rem; }
+.st-key-tiles-answer [data-testid="stMetric"] { background: #FFFFFF; border: 1px solid #E3E7EF; border-radius: 12px;
+    padding: 0.7rem 1rem; box-shadow: 0 1px 3px rgba(27,36,51,0.06); }
+.st-key-tiles-answer [data-testid="stMetricValue"] { font-size: 1.5rem; color: #34418F; }
+/* The answer card: rounded, lifted. */
+.st-key-answer-one, .st-key-answer-several, .st-key-answer-no_decision, .st-key-answer-none,
+.st-key-answer-cannot_work_out { border-radius: 14px !important; box-shadow: 0 6px 20px rgba(27,36,51,0.07);
+    overflow: hidden; gap: 0.6rem; }
+[class*="st-key-answer-label-"] { margin-top: 0.4rem; }
+/* Steps: cards with a Docket number. Streamlit pairs a 1rem margin with -1rem on its container; zero both. */
+[class*="st-key-step-"] { background: #F7F8FC; border: 1px solid #E3E7EF; border-radius: 10px;
+    padding: 0.7rem 1rem 0.75rem; gap: 0.3rem !important; }
+[class*="st-key-step-"] [data-testid="stMarkdownContainer"], [class*="st-key-step-"] [data-testid="stCaptionContainer"] {
+    margin-bottom: 0 !important; }
+[class*="st-key-step-"] ol, [class*="st-key-step-"] li, [class*="st-key-step-"] p { margin-top: 0 !important;
+    margin-bottom: 0 !important; }
+[class*="st-key-step-"] ol li::marker { color: #34418F; font-weight: 700; }
+[class*="st-key-step-"] [data-testid="stCaptionContainer"] { padding-left: 1.55rem; }
+[class*="st-key-step-"] [data-testid="stCaptionContainer"] p { line-height: 1.5; }
+/* Why-not and alternative lines: icon-led rows with room between them. */
+[class*="st-key-reason-"] { gap: 0.2rem !important; padding: 0.15rem 0 0.35rem; }
+[class*="st-key-reason-"] [data-testid="stMarkdownContainer"], [class*="st-key-reason-"] [data-testid="stCaptionContainer"],
+[class*="st-key-reason-"] p { margin-bottom: 0 !important; }
+[class*="st-key-reason-"] [data-testid="stCaptionContainer"] { padding-left: 1.7rem; }
+/* Expanders become clean panels. */
+[data-testid="stExpander"] details { border: 1px solid #E3E7EF !important; border-radius: 12px !important; background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(27,36,51,0.05); }
+[data-testid="stExpander"] summary { padding: 0.8rem 1rem; border-radius: 12px; }
+[data-testid="stExpander"] summary p { font-weight: 600; font-size: 0.98rem; }
+[data-testid="stExpander"] summary:hover { background: #F7F8FC; }
+[data-testid="stExpander"] details[open] > summary { border-bottom: 1px solid #E3E7EF; border-radius: 12px 12px 0 0; }
+/* The live-check panel stays quiet. */
+.st-key-live-check [data-testid="stExpander"] summary { padding: 0.45rem 0.9rem; }
+.st-key-live-check [data-testid="stExpander"] summary p { font-weight: 500; }
+/* Main panels in section 3 get extra breathing room. */
+.st-key-panel-compare, .st-key-panel-details { margin-top: 0.2rem; }
+/* Comparison matrix: a rounded table. */
+.st-key-matrix { border: 1px solid #E3E7EF; border-radius: 12px; overflow: hidden; margin-top: 0.4rem; }
+.st-key-mhead { background: #EEF1F7 !important; border-top: 0 !important; }
+.st-key-mbar, .st-key-moutcome, .st-key-minputs, [class*="st-key-mrow-"] { border-top: 1px solid #E3E7EF !important;
+    padding: 0.6rem 0.7rem 0.65rem !important; }
+.st-key-mdetails { border-top: 1px solid #E3E7EF !important; padding: 0.6rem 0.7rem 0.7rem !important; background: #FAFBFD; }
+/* Risk callouts: rounded, with the Details button tucked under them. */
+[data-testid="stAlertContainer"] { border-radius: 10px; }
+[data-testid="stPopover"] button { min-height: 0; padding: 0.2rem 0.7rem; font-size: 0.82rem; border-radius: 8px; }
+/* Comparison table: lighter option titles, status chips for the outcome. */
+.st-key-mhead { padding: 0.8rem 0.7rem 0.75rem !important; }
+.st-key-mhead [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.st-key-mhead p { font-size: 1.02rem; line-height: 1.3; margin: 0 !important; color: #1B2433; }
+.st-key-mbar svg.opt-bar { margin-top: 0.15rem; }
+[class*="st-key-vsum-"], [class*="st-key-vok-"], [class*="st-key-vmaybe-"] { border-radius: 8px;
+    padding: 0.45rem 0.65rem !important; border-left-width: 4px !important; border-left-style: solid !important; }
+[class*="st-key-vsum-"] { background: #FBE9E9; border-left-color: #A3161A !important; }
+[class*="st-key-vok-"] { background: #E5F2EA; border-left-color: #2C6E49 !important; }
+[class*="st-key-vmaybe-"] { background: #FBF1D3; border-left-color: #B7791F !important; }
+[class*="st-key-vsum-"] p, [class*="st-key-vok-"] p, [class*="st-key-vmaybe-"] p { font-size: 0.92rem; line-height: 1.35;
+    margin-bottom: 0; }
+[class*="st-key-vsum-"] [data-testid="stMarkdownContainer"], [class*="st-key-vok-"] [data-testid="stMarkdownContainer"],
+[class*="st-key-vmaybe-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+[class*="st-key-mrow-"] [data-testid="stMarkdownContainer"] p { font-size: 0.95rem; }
+/* Toggle under the live check. */
+.st-key-sources-row { padding: 0.15rem 0 0.2rem; }
+/* Timelines: one full-width row per option, all on one calendar. */
+.st-key-timeline-panel { border: 1px solid #E3E7EF; border-radius: 12px; padding: 0.6rem 1rem 0.3rem; background: #FBFCFE;
+    margin: 0.3rem 0 1rem; gap: 0; }
+.st-key-timeline-head { justify-content: space-between; padding-bottom: 0.35rem; border-bottom: 1px solid #E3E7EF; }
+.st-key-timeline-head [data-testid="stMarkdownContainer"], .st-key-timeline-head p { margin-bottom: 0 !important; }
+[class*="st-key-tl-row-"] { border-bottom: 1px solid #EEF1F6; padding: 0.35rem 0; }
+.st-key-timeline-panel [class*="st-key-tl-row-"]:last-of-type { border-bottom: 0; }
+[class*="st-key-tl-row-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+[class*="st-key-tl-row-"] p { margin-bottom: 0 !important; line-height: 1.4; font-size: 0.95rem; }
+[class*="st-key-tl-row-"] svg.opt-bar { display: block; width: 100%; height: auto; }
+.st-key-live-check [data-testid="stAlertContainer"] { padding: 0.5rem 0.9rem; }
+/* URGENT: an orange panel that opens to the full message. */
+[class*="st-key-urgent-"] [data-testid="stExpander"] details { background: #FCEBDD; border-color: #F2C7A5 !important; }
+[class*="st-key-urgent-"] [data-testid="stExpander"] summary, [class*="st-key-urgent-"] [data-testid="stExpander"] summary * {
+    color: #B9470B !important; }
+[class*="st-key-urgent-"] [data-testid="stExpander"] summary:hover { background: #F9E0CB; }
+[class*="st-key-urgent-"] [data-testid="stExpander"] details[open] > summary { border-bottom-color: #F2C7A5; }
+/* Own-situation form: the missing-fields box. */
+.stApp .st-key-form-missing { border-radius: 12px !important; border: 1px solid #E3E7EF !important; }
+/* Option details (tabs under the table). */
+[data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 0.4rem; flex-wrap: wrap; }
+[data-testid="stTabs"] button[data-baseweb="tab"] { padding: 0.45rem 0.9rem; border-radius: 8px 8px 0 0; }
+[data-testid="stTabs"] button[data-baseweb="tab"] p { font-weight: 600; }
+[data-testid="stTabs"] [data-baseweb="tab-panel"] { padding-top: 0.9rem; }
+[class*="st-key-detail-outcome-"] { background: #F7F8FC; border: 1px solid #E3E7EF; border-left: 4px solid #2C6E49;
+    border-radius: 10px; padding: 0.7rem 1rem; margin-bottom: 0.4rem; }
+[class*="st-key-detail-outcome-rejected-"] { border-left-color: #A3161A; }
+[class*="st-key-detail-outcome-cannot_check-"] { border-left-color: #B7791F; }
+[class*="st-key-detail-outcome-"] [data-testid="stMarkdownContainer"], [class*="st-key-detail-outcome-"] p { margin-bottom: 0 !important; }
+[class*="st-key-detail-timeline-"] { gap: 0.15rem; }
+[class*="st-key-detail-timeline-"] [data-testid="stMarkdownContainer"], [class*="st-key-detail-timeline-"] p,
+[class*="st-key-detail-costs-"] [data-testid="stMarkdownContainer"], [class*="st-key-detail-costs-"] p {
+    margin-bottom: 0 !important; }
+[class*="st-key-detail-timeline-"] [data-testid="stMarkdownContainer"] { padding: 0.32rem 0; border-bottom: 1px solid #F0F2F6; }
+[class*="st-key-detail-timeline-"] code { background: #EEF1F7; color: #1B2433; border-radius: 6px; padding: 0.1rem 0.4rem; }
+[class*="st-key-detail-costs-"] { gap: 0.35rem; margin-top: 0.6rem; }
+/* Bottom of page. */
+.st-key-page-bottom { margin-top: 2.4rem; gap: 0.7rem; }
+.opt-footer { margin-top: 0.6rem; padding: 1rem 0 0.2rem; border-top: 1px solid #E3E7EF; color: #5A6478;
+    font-size: 0.82rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1.2rem; }
 </style>
 """
 st.html(PAGE_CSS)
@@ -150,8 +293,12 @@ STATUS_BADGES = {  # comparator event status -> colored badge (built-in Markdown
 # ---------------------------------------------------------------------------
 
 def safe_markdown(text):
-    """Escape characters Streamlit Markdown would misread ($ starts math, [ ] start directives)."""
-    return str(text).replace("$", "\\$").replace("[", "\\[").replace("]", "\\]")
+    """Escape characters Streamlit Markdown would misread ($ starts math, [ ] start directives).
+
+    Display only: dollar amounts get thousands separators ($1780 -> $1,780).
+    """
+    text = re.sub(r"\$(\d{4,})(?![\d,])", lambda match: f"${int(match.group(1)):,}", str(text))
+    return text.replace("$", "\\$").replace("[", "\\[").replace("]", "\\]")
 
 
 def rule_status(path):
@@ -259,17 +406,31 @@ def show_disclaimer(place):
 # Top of page
 # ---------------------------------------------------------------------------
 
-st.title("OPT Timeline Simulator")
+def subheading(title):
+    """A small heading inside a section (display only)."""
+    st.html(f'<div class="opt-subhead"><span class="opt-dot"></span>{title}</div>')
+
+
+def section_header(number, title, subtitle=""):
+    """A numbered section heading (display only)."""
+    sub = f'<p class="opt-section-sub">{subtitle}</p>' if subtitle else ""
+    st.html(f'<div class="opt-section"><div class="opt-num">{number}</div>'
+            f'<div><h2 class="opt-section-title">{title}</h2>{sub}</div></div>')
+
+
+hero_verified, hero_total = live_check.verified_count(rules)
+st.html(f"""<div class="opt-hero">
+  <p class="opt-kicker">F-1 OPT · Work authorization planner</p>
+  <h1 class="opt-title">OPT Timeline Simulator</h1>
+  <p class="opt-lede">Enter a student's OPT dates and job offer. See which choices keep them inside the work
+  rules, with the dates, fees and unemployment days, and why the other choices fail.</p>
+  <div class="opt-chips">
+    <span class="opt-chip">&#9878; Rules-based: no AI makes a decision</span>
+    <span class="opt-chip">&#128274; Nothing you enter is saved or sent</span>
+    <span class="opt-chip">&#10003; Every number traceable to its source</span>
+  </div>
+</div>""")
 show_disclaimer("top")
-with st.container(horizontal=True, wrap=False, vertical_alignment="center", gap="medium", key="sources-row"):
-    show_sources = st.toggle("Show sources and verification", value=False)
-    if not show_sources:
-        st.caption("Turn this on to see where each number comes from.")
-    else:
-        st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
-                   f"{LIVE_TAG} fetched from a government API just now. No model makes any decision.")
-
-
 # ---------------------------------------------------------------------------
 # Live rule check (live_check.py): flags new publications, never changes a calculation
 # ---------------------------------------------------------------------------
@@ -320,7 +481,7 @@ def show_rule_check():
                     if result["ok"] else "no earlier check is saved")
             st.caption(f"Couldn't reach {name}; {last}.")
 
-    with st.expander(f"What the live check found ({len(check['documents'])} documents)"):
+    with st.expander(f"What the live check found ({len(check['documents'])} documents)", icon=":material/policy:"):
         lines = []
         if check["amendment_date"]:
             new = " · **new since verification**" if check["amendment_new"] else ""
@@ -338,14 +499,22 @@ def show_rule_check():
                        f"rules.json _last_reviewed ({safe_markdown(rules.get('_last_reviewed'))}).")
 
 
+# The toggle sits under the live check, which already reads it: take its value from the session first.
+show_sources = bool(st.session_state.get("show_sources", False))
 with st.container(key="live-check"):
     show_rule_check()
+with st.container(key="sources-row"):
+    show_sources = st.toggle("Show sources and verification", key="show_sources",
+                             help="Shows where each number comes from, and whether a person has checked it.")
+    if show_sources:
+        st.caption(f"{RULE_TAG} from a government source. {PERSON_TAG} entered or decided by our team or by you. "
+                   f"{LIVE_TAG} fetched from a government API just now. No model makes any decision.")
 
 # ---------------------------------------------------------------------------
 # Section 1: Who are you?
 # ---------------------------------------------------------------------------
 
-st.header("1. Who are you?")
+section_header(1, "Who are you?", "Pick a demo student, or enter your own situation.")
 
 YES_NO_UNSURE = {"Yes": True, "No": False, "Not sure": None}
 APPLICATION_LABELS = {"not_filed": "Not filed yet", "pending": "Filed, waiting for a decision",
@@ -499,13 +668,11 @@ with right:
         check_date = st.date_input(
             "Scenario date",
             key="check_date_demo",
-            help="Defaults to demo_check_date in profiles.json, so demo results are reproducible.",
+            help="The 'today' in this demo story (demo_check_date in profiles.json), so results are reproducible.",
         )
-        with st.container(key="check-date-note"):
-            st.caption("The 'today' in this demo story.")
     else:
-        with st.expander("Calculate as of a different date", expanded=False):
-            check_date = st.date_input("As of", key="check_date_own",
+        with st.popover(f"As of {st.session_state['check_date_own']}", icon=":material/event:"):
+            check_date = st.date_input("Calculate as of", key="check_date_own",
                                        help="Defaults to today. Change it to plan ahead.")
 with left:
     if mode == "A demo student":
@@ -525,9 +692,21 @@ with left:
 if mode == "My own situation":
     answers = custom_answers(check_date)
     problems = check_answers(answers)
+    unmodeled_picks = list(answers.get("special_situations") or [])
+    if answers.get("opt_type") == "pre_completion":
+        unmodeled_picks.append("Pre-completion OPT")
+    if problems and unmodeled_picks:
+        # The engine returns the same message for these once the form is complete; no need to ask for
+        # fields first. [rules.json: disclaimers.unhandled_case]
+        with st.container(border=True, key="answer-cannot_work_out"):
+            with st.container(key="answer-head"):
+                st.error(f"#### {safe_markdown(rules['disclaimers']['unhandled_case'])}", icon="🛑")
+                st.caption("You selected: " + safe_markdown(", ".join(unmodeled_picks)))
+        st.stop()
     if problems:  # one neutral list, so a missing field doesn't look like a WARNING risk
         with st.container(border=True, key="form-missing"):
-            st.markdown("\n".join(f"- {safe_markdown(problem)}" for problem in problems))
+            st.markdown("**To see your answer, fill in:**  \n" +
+                        "\n".join(f"- {safe_markdown(problem)}" for problem in problems))
         st.stop()
     profile = build_profile(answers, check_date)
     profile_source = "your answers (custom_profile.py)"
@@ -543,12 +722,12 @@ def yes_no_text(value):
 with st.container(border=True, key="profile-summary"):
     degree_col, application_col, employment_col = st.columns(3)
     with degree_col:
-        st.markdown("**Degree**")
+        st.markdown(":material/school: **Degree**")
         st.write(f"{profile['degree_level'].title()}, {profile['major']}")
         st.write("STEM-designated degree: " + yes_no_text(profile.get("stem_designated")))
         st.write(f"Program end date: {profile['program_end_date']}")
     with application_col:
-        st.markdown("**OPT application**")
+        st.markdown(":material/description: **OPT application**")
         st.write(f"Status: {APPLICATION_LABELS.get(profile['application_status'], profile['application_status'])}")
         if profile["application_status"] != "not_filed":
             st.write(f"Filed: {profile.get('application_filed_date') or 'not recorded'}")
@@ -557,7 +736,7 @@ with st.container(border=True, key="profile-summary"):
         else:
             st.write(f"Requested start: {profile.get('opt_requested_start_date') or 'not entered'}")
     with employment_col:
-        st.markdown("**Employment**")
+        st.markdown(":material/work: **Employment**")
         st.write(f"Status: {EMPLOYMENT_LABELS.get(profile['employment_status'], profile['employment_status'])}")
         if profile.get("current_employer"):
             st.write(f"Employer: {profile['current_employer']} "
@@ -618,10 +797,11 @@ def show_risk(risk):
         # One line on the page; the full text sits behind a "Details" popover.
         short_message = one_line(message)
         with st.container(key=f"urgent-{zlib.crc32(message.encode())}"):
-            st.warning(f":orange-badge[URGENT] {short_message}", icon="🟠")
-        if short_message != message:
-            with st.popover("Details"):
-                st.markdown(message)
+            if short_message != message:
+                with st.expander(f"**URGENT** · {short_message}", icon=":material/error:"):
+                    st.markdown(message)
+            else:
+                st.warning(f":orange-badge[URGENT] {short_message}", icon="🟠")
     elif risk["level"] == "WARNING":
         st.warning(f":yellow-badge[WARNING] {message}", icon="⚠️")
     else:
@@ -667,21 +847,55 @@ def next_deadline(status, stem_designated):
     return next_date, " and ".join(labels)
 
 
-st.header("2. Your answer")
+section_header(2, "Your answer", "Which options keep you within the rules, and what to do.")
 card_spot = st.container()  # filled once the comparisons below have run (they may use dates typed there)
 
-st.subheader("Where you stand today")
+def show_glance():
+    """Three tiles from the engine's status: unemployment days, days left, next deadline (display only)."""
+    unemployment = status["unemployment"]
+    if not unemployment.get("count_is_reliable", True):
+        return
+    used, limit = unemployment["unemployment_days_used"], unemployment["unemployment_days_limit"]
+    upcoming = next_deadline(status, profile.get("stem_designated"))
+    limit_path = ("stem_extension.total_unemployment_days_limit" if profile["opt_type"] == "stem_extension"
+                  else "initial_opt.unemployment_days_limit")
+    with st.container(key="tiles-glance"):
+        tile_cols = st.columns(3)
+        with tile_cols[0], st.container(border=True, key="tile-used"):
+            st.metric("Unemployment days used", f"{used} of {limit}",
+                      help=number_sources([limit_path], f"days used: {profile_source}"))
+            st.progress(min(used / limit, 1.0) if limit else 0.0)
+        with tile_cols[1], st.container(border=True, key="tile-left"):
+            st.metric("Unemployment days left", unemployment["unemployment_days_remaining"],
+                      help=number_sources([limit_path], f"days used: {profile_source}"))
+            if not unemployment["clock_running"] and unemployment["notes"]:
+                st.caption(safe_markdown(unemployment["notes"][0]))
+        with tile_cols[2], st.container(border=True, key="tile-next"):
+            job_start = profile.get("offer_start_date")
+            if job_start and date.fromisoformat(str(job_start)) >= check_date:
+                days_away = (date.fromisoformat(str(job_start)) - check_date).days
+                st.metric("Job starts", str(job_start), help=f"Offer start date: {profile_source}")
+                st.caption(f"In {plural(days_away, 'day')}")
+            else:
+                st.metric("Next deadline", str(upcoming[0]) if upcoming else "None found",
+                          help="The nearest upcoming date from the engine's status (engine.py).")
+                if upcoming:
+                    st.caption(safe_markdown(upcoming[1][:1].upper() + upcoming[1][1:]))
+
+
+subheading("Where you stand today")
 if status["unhandled_case"]:
     for reason in status["unhandled_reasons"]:
         st.write(f"- {safe_markdown(reason)}")
 else:
     # Risks that bear on a decision stay on the page; INFO-level notes are background.
+    show_glance()
     decision_risks = [risk for risk in status["risks"] if risk["level"] in ("VIOLATION", "URGENT", "WARNING")]
     background = [risk for risk in status["risks"] if risk not in decision_risks]
     for risk in decision_risks:
         show_risk(risk)
     if background:
-        with st.expander(f"Background notes ({len(background)})"):
+        with st.expander(f"Background notes ({len(background)})", icon=":material/notes:"):
             for risk in background:
                 show_risk(risk)
     source_caption(f"{PERSON_TAG} Warning levels use warning_thresholds in rules.json (product decisions, "
@@ -813,7 +1027,7 @@ def cell_costs(costs):
     """Differing cost lines, one per line and never summed."""
     if not costs:
         return cell("none")
-    lines = [(f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing")
+    lines = [(f"\\${cost['amount_usd']:,}" if cost["amount_usd"] is not None else "amount missing")
              + f" {safe_markdown(cost['item'])}" for cost in costs]
     sources = " · ".join(f"{cost['source']} ({cost['verification_status']})" for cost in costs)
     return {"text": "  \n".join(lines), "paths": (), "other": sources, "note": costs[0]["timing"],
@@ -837,9 +1051,17 @@ def matrix_row(key, label, label_note=None):
     with columns[0]:
         if label:
             st.markdown(f"**{label}**")
-        if label_note:
+        if label_note and show_sources:
             st.caption(label_note)
     return columns
+
+
+NB_HYPHEN = "\u2011"
+
+
+def keep_together(text):
+    """Display only: hyphens inside dates and form numbers (2027-04-06, I-907) don't break across lines."""
+    return re.sub(r"(?<=[0-9A-Za-z])-(?=[0-9])", NB_HYPHEN, text)
 
 
 def show_cell(item):
@@ -848,12 +1070,13 @@ def show_cell(item):
         st.markdown("–", help="Not worked out in this scenario.")
         return
     text = item["text"] if item.get("markdown") else safe_markdown(item["text"])
+    text = keep_together(text)
     if item["violation"]:
         text = f":red[**✕ {text}**]"
     else:
         text = f"**{text}**"
     st.markdown(text, help=number_sources(item["paths"], item["other"]))
-    if item["note"]:
+    if item["note"] and not ("cost_statuses" in item and not show_sources):
         st.caption(safe_markdown(item["note"]))
 
 
@@ -893,25 +1116,32 @@ def verdict(result, row_keys):
 
 def show_details(result):
     """Everything about one option that isn't in the matrix: the full outcome, events, months, costs, notes."""
-    st.markdown(f"**Outcome:** {safe_markdown(result['summary'])}")
+    check = assess(result, profile)
+    with st.container(key=f"detail-outcome-{check['status'].replace(' ', '_')}-{result['scenario']}"):
+        st.markdown(f"**Outcome:** {safe_markdown(result['summary'])}")
     for item in result["missing_data"]:
         st.caption(f":orange-badge[missing data] {safe_markdown(item)}")
-    st.markdown("**Timeline**")
-    for event in result["events"]:
-        st.markdown(f"{event['date']} {STATUS_BADGES[event['status']]} {safe_markdown(event['label'])}",
-                    help=event["detail"] or None)
-    show_number("Total authorized months", result["total_authorized_months"], month_rule_paths(result))
-    st.caption(safe_markdown(result["months_explanation"]))
-    st.markdown("**Costs (itemized)**")
-    for cost in result["costs"]:
-        amount = f"\\${cost['amount_usd']}" if cost["amount_usd"] is not None else "amount missing"
-        badge = verification_badge([cost["verification_status"] or "UNKNOWN"])
-        if show_sources:
-            badge = (RULE_TAG if cost["source"].startswith("rules.json") else PERSON_TAG) + " " + badge
-        st.markdown(f"{amount} · {safe_markdown(cost['item'])} · _{cost['timing']}_ {badge}",
-                    help=f"{cost['source']} ({cost['verification_status']})")
-    for note in result["notes"]:
-        st.caption(safe_markdown(note))
+    timeline_col, facts_col = st.columns([3, 2], gap="large")
+    with timeline_col, st.container(key=f"detail-timeline-{result['scenario']}"):
+        st.markdown("**Timeline**")
+        for event in result["events"]:
+            st.markdown(f"`{event['date']}` {STATUS_BADGES[event['status']]} {safe_markdown(event['label'])}",
+                        help=event["detail"] or None)
+    with facts_col:
+        with st.container(border=True, key=f"tile-months-{result['scenario']}"):
+            show_number("Total authorized months", result["total_authorized_months"], month_rule_paths(result))
+            st.caption(safe_markdown(result["months_explanation"]))
+        with st.container(key=f"detail-costs-{result['scenario']}"):
+            st.markdown("**Costs**")
+            for cost in result["costs"]:
+                amount = f"\\${cost['amount_usd']:,}" if cost["amount_usd"] is not None else "amount missing"
+                badge = verification_badge([cost["verification_status"] or "UNKNOWN"])
+                if show_sources:
+                    badge = (RULE_TAG if cost["source"].startswith("rules.json") else PERSON_TAG) + " " + badge
+                st.markdown(f"**{amount}** {safe_markdown(cost['item'])} · _{cost['timing']}_ {badge}",
+                            help=f"{cost['source']} ({cost['verification_status']})")
+        for note in result["notes"]:
+            st.caption(safe_markdown(note))
 
 
 def eligibility_text(eligible):
@@ -944,10 +1174,12 @@ def show_what_if(comparisons):
 
 what_if = ([] if status["unhandled_case"] or mode != "My own situation"
            else what_if_unknowns(profile, check_date, rules, processing_times))
-st.header("3. All options")
-compare_box = st.expander("Compare all options", expanded=False)
+section_header(3, "All options", "Every option side by side, with timelines and the figures that differ.")
+compare_box = st.container(key="panel-compare").expander("Compare all options", expanded=False,
+                                                         icon=":material/compare_arrows:")
 with compare_box:
-    st.caption(COMPARE_CAPTION)
+    if show_sources:
+        st.caption(COMPARE_CAPTION)
     if what_if:
         show_what_if(what_if)
 
@@ -970,15 +1202,17 @@ with compare_box:
         st.caption("No comparisons: see the message in section 2.")
     elif scenario_names:
         limit_date = status["unemployment"]["limit_reached_on_if_still_unemployed"]
-        st.caption(LEGEND)
+        with st.container(key="timeline-panel"):
+            with st.container(horizontal=True, vertical_alignment="center", key="timeline-head"):
+                st.markdown("**Timelines** · same calendar for every option")
+                with st.popover("How to read them", icon=":material/help:"):
+                    st.markdown(LEGEND)
+            timeline_spot = st.container()
         with st.container(key="matrix"):
             # Header: option titles. Then placeholders for the bars and outcomes, filled once results exist.
             head = matrix_row("mhead", "")
             for column, scenario_name in zip(head[1:], scenario_names):
-                column.markdown(f"##### {SCENARIO_TITLES.get(scenario_name, scenario_name)}")
-            bar_columns = matrix_row("mbar", "Timeline")
-            range_spot = bar_columns[0].container()
-            bar_spots = [column.container() for column in bar_columns[1:]]
+                column.markdown(f"**{safe_markdown(SCENARIO_TITLES.get(scenario_name, scenario_name))}**")
             outcome_columns = matrix_row("moutcome", "Outcome")
             outcome_spots = [column.container() for column in outcome_columns[1:]]
 
@@ -1039,19 +1273,26 @@ with compare_box:
             # Bars: one shared date range, so equal lengths mean equal time across options.
             bar_dates = bar_range(results, profile, limit_date, show_authorization)
             if bar_dates:
-                with range_spot:
-                    st.caption(f"Scale: {range_size(*bar_dates)}, "
-                               f"same for every option here; the scale differs per student.")
-                for index, (spot, result) in enumerate(zip(bar_spots, results)):
-                    with spot:
-                        st.markdown(bar_svg(result, profile, bar_dates, limit_date, show_authorization, uid=index),
-                                    unsafe_allow_html=True)
+                with timeline_spot:
+                    if show_sources:
+                        st.caption(f"Scale: {range_size(*bar_dates)}, "
+                                   f"same for every option here; the scale differs per student.")
+                    for index, result in enumerate(results):
+                        status_word = {"rejected": ("Breaks a rule", "red"), "complies": ("Within the rules", "green")}
+                        word, color = status_word.get(assess(result, profile)["status"], ("Can't be checked", "orange"))
+                        with st.container(key=f"tl-row-{index}"):
+                            name_col, bar_col = st.columns([1.15, 5], vertical_alignment="center", gap="medium")
+                            with name_col:
+                                st.markdown(f"**{safe_markdown(result['title'])}**  \n:{color}[{word}]")
+                            with bar_col:
+                                st.markdown(bar_svg(result, profile, bar_dates, limit_date, show_authorization,
+                                                    uid=index), unsafe_allow_html=True)
 
             # Outcome: one line per option; the full sentence is the first thing in its details.
             row_keys = [row[0] for row in visible]
             for index, (spot, result) in enumerate(zip(outcome_spots, results)):
                 with spot:
-                    line = safe_markdown(verdict(result, row_keys))
+                    line = keep_together(safe_markdown(verdict(result, row_keys)))
                     check = assess(result, profile)
                     missing = (" :orange-badge[missing data]" if result["missing_data"] else "")
                     late_only = check["status"] == "rejected" and not check["short"].startswith("VIOLATION")
@@ -1059,8 +1300,12 @@ with compare_box:
                     if check["status"] == "rejected":
                         with st.container(key=f"vsum-{index}"):
                             st.markdown(f":red[**{line}**]{missing}", help=help_text)
+                    elif check["status"] == "complies":
+                        with st.container(key=f"vok-{index}"):
+                            st.markdown(f":green[**{line}**]{missing}", help=help_text)
                     else:
-                        st.markdown(f"**{line}**{missing}", help=help_text)
+                        with st.container(key=f"vmaybe-{index}"):
+                            st.markdown(f"**{line}**{missing}", help=help_text)
 
             for row_index, (key, label, note, cells) in enumerate(visible):
                 columns = matrix_row(f"mrow-{'a' if row_index % 2 else 'b'}-{key}", label, note)
@@ -1075,10 +1320,13 @@ with compare_box:
                         if show_sources and lines and item:
                             st.caption(cell_source_line(item))
 
-            detail_columns = matrix_row("mdetails", "")
-            for column, result in zip(detail_columns[1:], results):
-                with column, st.expander("Timeline, costs, notes"):
-                    show_details(result)
+        # Full-width details for each option, one tab each (outside the ruled table).
+        subheading("Option details")
+        marks = {"rejected": "✕", "complies": "✓"}
+        tab_labels = [f"{marks.get(assess(result, profile)['status'], '?')} {result['title']}" for result in results]
+        for tab, result in zip(st.tabs(tab_labels), results):
+            with tab:
+                show_details(result)
     else:
         if not_shown:
             st.write("None of the comparisons can be worked out from what you entered. \"Not shown, and why\" "
@@ -1087,7 +1335,7 @@ with compare_box:
             st.write("None of the comparison scenarios in this tool match this situation. The status above still applies.")
 
     if not_shown:
-        with st.expander(f"Not shown, and why ({len(not_shown)})"):
+        with st.expander(f"Not shown, and why ({len(not_shown)})", icon=":material/visibility_off:"):
             for result in not_shown:
                 reason = "; ".join(result["missing_data"]) or result["summary"]
                 st.markdown(f"**{safe_markdown(result['title'])}**: needs {safe_markdown(reason)}")
@@ -1108,10 +1356,38 @@ def item_notes(item):
         st.caption("  \n".join(notes))
 
 
-def plan_item(item, number=None, bold=False):
+def plan_item(item, number=None, bold=False, icon=None):
     text = f"**{safe_markdown(item['text'])}**" if bold else safe_markdown(item["text"])
+    if icon:
+        with st.container(key=f"reason-{zlib.crc32(item['text'].encode())}"):
+            st.markdown(f"{icon}&nbsp; {text}")
+            item_notes(item)
+        return
     st.markdown((f"{number}. " if number else "- ") + text)
     item_notes(item)
+
+
+def answer_tiles(plan):
+    """When one option is picked: its added fees, work start and unemployment days, as tiles (display only).
+
+    Every figure is one the comparator already worked out for that option.
+    """
+    picked = next((result for result in plan_results if result["scenario"] == plan["picked"]), None)
+    if picked is None:
+        return
+    figures = picked["key_figures"]
+    added = [cost for cost in picked["costs"] if cost.get("timing") == "added by this scenario"]
+    with st.container(key="tiles-answer"):
+        tile_cols = st.columns(3)
+        tile_cols[0].metric("Added fees", " + ".join(f"${cost['amount_usd']:,}" for cost in added) or "$0",
+                            help=" · ".join(cost["source"] for cost in added) or None)
+        if figures.get("work_start_date"):
+            tile_cols[1].metric("Work can start", str(figures["work_start_date"]),
+                                help="Comparator: the earliest work start under this option (comparator.py).")
+        if figures.get("unemployment_days_used") is not None:
+            tile_cols[2].metric("Unemployment days", f"{figures['unemployment_days_used']} of "
+                                f"{figures['unemployment_days_limit']}",
+                                help="Comparator: unemployment days through the work start (comparator.py).")
 
 
 def show_plan(plan):
@@ -1124,9 +1400,11 @@ def show_plan(plan):
                 st.markdown(answer)
             if plan["answer_step"]:  # identical outcomes: the answer line is this step; its caveats go under it
                 item_notes(plan["answer_step"])
+        if plan["verdict"] == "one" and plan["picked"]:
+            answer_tiles(plan)
         if plan["alternatives"]:
             for item in plan["alternatives"]:
-                plan_item(item)
+                plan_item(item, icon=":green[:material/check_circle:]")
         if plan["verdict"] == "no_decision":
             upcoming = next_deadline(status, profile.get("stem_designated"))
             st.markdown(f"Your next deadline is {upcoming[0]}: {safe_markdown(upcoming[1])}." if upcoming
@@ -1135,14 +1413,17 @@ def show_plan(plan):
             with st.container(key="answer-label-steps"):
                 st.markdown("**What to do**" if plan["verdict"] == "one" or plan["merged"]
                             else "**Under any of these options**")
-            for number, item in enumerate(plan["steps"], 1):
+            steps = plan["steps"]
+            if plan["verdict"] == "one" and plan["picked"] and len(steps) > 1:
+                steps = [item for item in steps if not item["text"].startswith("Unemployment days through")]
+            for number, item in enumerate(steps, 1):
                 with st.container(key=f"step-{number}"):
                     plan_item(item, number, bold=True)
         if plan["why_not"]:
             with st.container(key="answer-label-whynot"):
                 st.markdown("**Why not the others**")
             for item in plan["why_not"]:
-                plan_item(item)
+                plan_item(item, icon=":red[:material/cancel:]")
         if plan["cannot_check"]:
             with st.container(key="answer-label-cannot"):
                 st.markdown("**Can't be checked**")
@@ -1166,7 +1447,8 @@ with card_spot:
 # Your dates and details (collapsed): the rest of the engine's status
 # ---------------------------------------------------------------------------
 
-with st.expander("Your dates and details", expanded=False):
+with st.container(key="panel-details").expander("Your dates and details", expanded=False,
+                                                 icon=":material/event_note:"):
     if status["unhandled_case"]:
         st.write("See the message at the top of section 2.")
     else:
@@ -1272,10 +1554,12 @@ with st.expander("Your dates and details", expanded=False):
 # Bottom of page
 # ---------------------------------------------------------------------------
 
-st.divider()
-with st.expander("What this tool does not model"):
-    # [rules.json: rules_not_modeled.items]
-    for item in rules["rules_not_modeled"]["items"]:
-        st.write(f"- {item}")
-    st.caption(safe_markdown(rules["disclaimers"]["unhandled_case"]))
-show_disclaimer("bottom")
+with st.container(key="page-bottom"):
+    with st.expander("What this tool does not model", icon=":material/block:"):
+        # [rules.json: rules_not_modeled.items]
+        for item in rules["rules_not_modeled"]["items"]:
+            st.write(f"- {item}")
+        st.caption(safe_markdown(rules["disclaimers"]["unhandled_case"]))
+    st.html(f'<div class="opt-footer"><span>OPT Timeline Simulator · MKTG 4604 Value Generation Project</span>'
+            f'<span>Rules last verified {rules.get("_last_reviewed")} · {hero_verified} of {hero_total} '
+            f'checked by a person · Not legal advice. Confirm with your DSO.</span></div>')
