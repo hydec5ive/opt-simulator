@@ -1,8 +1,8 @@
 {
   "_comment": "SINGLE SOURCE OF TRUTH for every OPT rule, fee, and deadline. No rule, fee, or duration may be hard-coded anywhere else in the application. Every entry must carry a source_url and a verified_date before the demo.",
   "_schema_version": "0.1",
-  "_last_reviewed": "2026-12-03",
-  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED (8 of 29 as of 2026-12-04); the live rule check at the top of the page shows the current count. The live check compares new government publications against this date.",
+  "_last_reviewed": "2026-12-06",
+  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED (16 of 29 as of 2026-12-06); the live rule check at the top of the page shows the current count. The live check compares new government publications against this date.",
   "_reviewer": "NOT YET ASSIGNED",
 
   "_verification_status_key": {
@@ -127,9 +127,9 @@
     "i765_filing_paper": {
       "value": 520,
       "currency": "USD",
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": "https://www.uscis.gov/g-1055",
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/sites/default/files/document/forms/g-1055.pdf?fs=e",
+      "verified_date": "2026-12-06",
       "note": "Confirm against the current G-1055 fee schedule edition"
     },
     "i765_stem_extension": {
@@ -169,28 +169,28 @@
     },
     "available_for_initial_opt": {
       "value": true,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/forms/how-do-i-request-premium-processing",
+      "verified_date": "2026-12-06"
     },
     "available_for_stem_extension": {
       "value": true,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/forms/how-do-i-request-premium-processing",
+      "verified_date": "2026-12-06"
     },
     "can_upgrade_pending_case": {
       "value": true,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://uscis.gov/forms/how-do-i-request-premium-processing",
+      "verified_date": "2026-12-06",
       "note": "File the I-907 and link it to the pending I-765 receipt"
     },
     "improves_approval_odds": {
       "value": false,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://www.federalregister.gov/documents/2026/01/12/2026-00321/adjustment-to-premium-processing-fees",
+      "verified_date": "2026-12-06",
       "note": "Speed only, not outcome. The tool must state this clearly."
     }
   },
@@ -221,9 +221,9 @@
       {"date": "2027-12-24", "name": "Christmas Day (observed; December 25 is a Saturday)"}
     ],
     "years_covered": [2026, 2027],
-    "verification_status": "NEEDS_VERIFICATION",
+    "verification_status": "VERIFIED",
     "source_url": "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/",
-    "verified_date": null,
+    "verified_date": "2026-12-06",
     "note": "OBSERVED dates (the days federal offices are closed), as listed in OPM's 2026 and 2027 schedules. Business-day counts skip weekends and these dates. Not included: 2027-12-31 (New Year's Day 2028 observed), which OPM lists in its 2028 schedule. Counts that run past the years covered will warn."
   },
 
@@ -237,16 +237,16 @@
     },
     "minimum_hours_per_week_to_count_as_employed": {
       "value": 20,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null,
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/f-1-optional-practical-training-opt",
+      "verified_date": "2026-12-06",
       "note": "Below this, the days may count toward the unemployment limit"
     },
     "employment_must_relate_to_degree": {
       "value": true,
-      "verification_status": "NEEDS_VERIFICATION",
-      "source_url": null,
-      "verified_date": null
+      "verification_status": "VERIFIED",
+      "source_url": "https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/f-1-optional-practical-training-opt",
+      "verified_date": "2026-12-06"
     },
     "unpaid_work_can_count": {
       "value": "CONDITIONAL",
