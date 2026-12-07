@@ -267,6 +267,7 @@ svg.opt-bar { display: block; max-width: 100%; }
     border-radius: 10px; padding: 0.7rem 1rem; margin-bottom: 0.4rem; }
 [class*="st-key-detail-outcome-rejected-"] { border-left-color: #A3161A; }
 [class*="st-key-detail-outcome-cannot_check-"] { border-left-color: #B7791F; }
+[class*="st-key-detail-outcome-depends-"] { border-left-color: #B7791F; }
 [class*="st-key-detail-outcome-"] [data-testid="stMarkdownContainer"], [class*="st-key-detail-outcome-"] p { margin-bottom: 0 !important; }
 [class*="st-key-detail-timeline-"] { gap: 0.15rem; }
 [class*="st-key-detail-timeline-"] [data-testid="stMarkdownContainer"], [class*="st-key-detail-timeline-"] p,

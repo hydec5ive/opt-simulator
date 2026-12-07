@@ -511,6 +511,49 @@ def apply_timing(result, timing):
             kind="approval_window_opens"))
 
 
+def pending_approval(profile, status, rule_book):
+    """For a pending application in a scenario that takes no action: when approval can come.
+
+    Returns (approval_from, approval_by, label, percentile, approval event) or a list of what's missing;
+    None when the application is already approved (fixed card dates). Premium processing already paid:
+    the guarantee date; otherwise the normal processing ESTIMATE.
+    """
+    if profile.get("application_status") != "pending":
+        return None
+    if profile.get("premium_processing_paid"):
+        premium, missing = premium_deadline(profile, status, rule_book)
+        if missing:
+            return missing
+        event = make_event(premium["deadline"], "Premium guarantee date (USCIS action)", OK,
+                           rule_book.get("disclaimers.premium_processing"), kind="approval")
+        return status["checked_on"], premium["deadline"], "premium guarantee date", None, event
+    estimate = status["normal_processing_estimate"]
+    if not estimate["available"]:
+        return missing_estimate_items(estimate)
+    return (status["checked_on"], estimate["estimated_approval_date"], "normal processing ESTIMATE",
+            estimate.get("percentile"), normal_estimate_event(estimate))
+
+
+def apply_pending_timing(result, status, job_start, approval):
+    """Approval timing for a job start in a no-action scenario; returns the timing (or None)."""
+    if not isinstance(approval, tuple):
+        return None
+    approval_from, approval_by, label, percentile, event = approval
+    timing = approval_timing(status, job_start, approval_from, approval_by, label, percentile)
+    result["events"].append(event)
+    for job_event in result["events"]:
+        if job_event.get("kind") == "job_start" and job_event["date"] == job_start and approval_by > job_start:
+            job_event["status"] = WARNING
+            job_event["detail"] = (f"The {label} ({approval_by}) is {calendar_days_between(job_start, approval_by)} "
+                                   f"calendar days AFTER this date. Work can't begin before the EAD is approved.")
+    apply_timing(result, timing)
+    figures = result["key_figures"]
+    figures["days_vs_offer_start"] = calendar_days_between(job_start, approval_by)
+    figures["days_vs_offer_start_date"] = label
+    figures["compared_job_start"] = job_start
+    return timing
+
+
 def timing_sentence(timing):
     """One sentence on what approval timing means for this option (empty when it is safe)."""
     if timing["result"] == DEPENDS:
@@ -807,6 +850,9 @@ def scenario_accept_employer(profile, status, rule_book, everify_value):
     elif not offer.get("start_date"):
         missing.append(f"start_date for the {offer['employer']} offer")
     missing += missing_opt_dates(status)
+    approval = None if missing else pending_approval(profile, status, rule_book)
+    if isinstance(approval, list):
+        missing += approval
     if missing:
         return cannot_evaluate(result, missing)
 
@@ -814,9 +860,10 @@ def scenario_accept_employer(profile, status, rule_book, everify_value):
     opt = status["opt"]
     result["events"] = common_opt_events(profile, status)
     result["events"].append(make_event(job_start, f"Job start at {offer['employer']}", OK, kind="job_start"))
-    gap_event = unemployment_gap_event(status, job_start)
-    if gap_event:
-        result["events"].append(gap_event)
+    if approval is None:  # approved: fixed card dates
+        gap_event = unemployment_gap_event(status, job_start)
+        if gap_event:
+            result["events"].append(gap_event)
     result["costs"] = [filing_fee_already_paid(profile, rule_book)]
 
     # [rules.json: stem_extension.employer_must_be_everify]
@@ -839,10 +886,16 @@ def scenario_accept_employer(profile, status, rule_book, everify_value):
 
     result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, stem_possible)
     result["key_figures"]["job_start_date"] = job_start
-    record_unemployment_gap(result, status, job_start)
+    timing = apply_pending_timing(result, status, job_start, approval)
+    if timing is None:
+        record_unemployment_gap(result, status, job_start)
     last_day = stem_end if stem_possible else opt["expiry_date"]
     result["summary"] = (f"{offer['employer']}: {result['total_authorized_months']} total authorized months, "
-                         f"through {last_day}" + (" if the STEM extension is approved." if stem_possible else "."))
+                         f"through {last_day}" + (" if the STEM extension is approved." if stem_possible else ".")
+                         + (timing_sentence(timing) if timing else ""))
+    if timing:
+        result["notes"].append("The OPT and STEM dates assume the card starts on the requested start date; a "
+                               "later approval moves them later by the same number of days.")
     return result
 
 
@@ -919,6 +972,9 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
     if not profile.get("stem_designated"):
         missing.append("a STEM-designated degree (profile stem_designated is not true)")
     missing += missing_opt_dates(status)
+    approval = None if missing else pending_approval(profile, status, rule_book)
+    if isinstance(approval, list):
+        missing += approval
     if missing:
         return cannot_evaluate(result, missing)
 
@@ -928,6 +984,9 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
     limit = unemployment["unemployment_days_limit"]
     first_start = parse_date(first_offer["start_date"])
     days_used_before_first_job = unemployment["unemployment_days_used"] + calendar_days_between(opt["start_date"], first_start)
+    if approval is not None:  # pending: the card starts on the later of the requested start and approval
+        first_timing = approval_timing(status, first_start, *approval[:4])
+        days_used_before_first_job = first_timing["unemployment_max"]  # the most it can be, for the switch
     days_left_for_switch = limit - days_used_before_first_job
 
     stem_events, stem_notes, stem_end, stem_fee = stem_extension_events(profile, status, rule_book)
@@ -936,13 +995,16 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
     result["events"] = [event for event in common_opt_events(profile, status) if event["label"] != "Grace period ends"]
     result["events"].append(make_event(first_start, f"Job start at {first_offer['employer']} (not E-Verify)", OK,
                                        "No STEM extension is possible through this employer.", kind="job_start"))
-    gap_event = unemployment_gap_event(status, first_start)
-    if gap_event:
-        result["events"].append(gap_event)
+    if approval is None:  # approved: fixed card dates
+        gap_event = unemployment_gap_event(status, first_start)
+        if gap_event:
+            result["events"].append(gap_event)
     result["events"] += stem_events
     result["notes"] += stem_notes
     result["key_figures"]["job_start_date"] = first_start
-    record_unemployment_gap(result, status, first_start)
+    timing = apply_pending_timing(result, status, first_start, approval)
+    if timing is None:
+        record_unemployment_gap(result, status, first_start)
     result["notes"].append(f"The STEM application needs an E-Verify employer, and must be filed by "
                            f"{stem_deadline}.")
 
@@ -961,7 +1023,7 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
         result["total_authorized_months"], result["months_explanation"] = months_for_path(profile, rule_book, True)
         result["summary"] = (f"Extension stays possible if the E-Verify job starts by {stem_deadline} and the "
                              f"gap between jobs is no more than {days_left_for_switch} calendar days; switch "
-                             f"dates aren't in the profile.")
+                             f"dates aren't in the profile." + (timing_sentence(timing) if timing else ""))
         return result
 
     # Unemployed days between jobs: the days strictly between the last day worked
@@ -971,6 +1033,8 @@ def scenario_switch_employers_later(profile, status, rule_book, options=None):
     over_limit = total_days_used > limit
     result["key_figures"]["unemployment_days_used"] = total_days_used
     result["key_figures"]["unemployment_days_limit"] = limit
+    if timing:  # the fewest days: the latest card start, plus the gap between jobs
+        result["key_figures"]["unemployment_days_min"] = timing["unemployment_min"] + max(gap_between_jobs, 0)
     after_deadline = stem_deadline is not None and new_employer_start > stem_deadline
 
     result["events"].append(make_event(last_day_first_job, f"Last day at {first_offer['employer']}", OK,

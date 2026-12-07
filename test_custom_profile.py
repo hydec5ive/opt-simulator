@@ -25,6 +25,11 @@ support in the engine and comparator. Run it with:  python test_custom_profile.p
      requires a request date between the filing date and the check date.
   M. "My own situation" says "Check date (today)"; a "not sure" answer that changes
      nothing is recognized, so the page shows one line instead of two identical cards.
+  N. Choosing between offers before approval: every scenario uses the later-of card start.
+     Pending with normal processing: the later E-Verify offer depends on a window, the earlier
+     one fails on offer timing, and "switch later" fails too (its first job starts before
+     approval can come). With premium already paid the E-Verify offer is safe. Not filed yet:
+     the filing scenarios compare against the earliest offer, with timing results.
 None of the checks modifies any file.
 """
 
@@ -324,6 +329,49 @@ def check_wording_fixes(rules, processing_times):
     report("M: wording fixes (check date label; a 'not sure' that changes nothing)", lines, passed)
 
 
+def check_choosing_between_offers(rules, processing_times):
+    """N: pending or not filed, choosing between offers: timing results and windows for every scenario."""
+    on_date = date(2026, 12, 7)
+    offers = [{"employer": "Harbor Labs", "everify": True, "start_date": "2027-06-01"},
+              {"employer": "Pier Studio", "everify": False, "start_date": "2027-02-01"}]
+    base = dict(application_status="pending", application_filed_date="2026-11-20", program_end_date="2026-12-12",
+                opt_requested_start_date="2026-12-20", employment_status="deciding", current_employer=None,
+                employer_everify=None, offer_start_date=None, competing_offers=offers)
+
+    def run(answers):
+        profile = build_profile(student(**answers), on_date)
+        status = get_status(profile, on_date, rules, processing_times)
+        results = compare_scenarios(profile, None, on_date, rules, processing_times)["scenarios"]
+        return profile, build_plan(status, results, profile, rules), {
+            r["scenario"]: r["key_figures"].get("timing") for r in results}
+
+    normal, normal_plan, normal_timing = run(base)
+    paid_offers = [dict(offers[0], start_date="2027-01-20"), dict(offers[1], start_date="2027-01-11")]
+    paid, paid_plan, paid_timing = run(dict(base, premium_processing_paid=True, premium_requested_date="2026-12-02",
+                                            competing_offers=paid_offers))
+    not_filed, nf_plan, nf_timing = run(dict(base, application_status="not_filed", application_filed_date=None,
+                                             program_end_date="2027-01-29", opt_requested_start_date="2027-02-10",
+                                             competing_offers=[dict(offers[0], start_date="2027-07-01"),
+                                                               dict(offers[1], start_date="2027-08-02")]))
+    everify = normal_timing["accept_everify_employer"]
+    lines = [f"Pending, normal: {[(k, t and t['result']) for k, t in normal_timing.items()]}; window "
+             f"{everify['window_from']} to {everify['window_to']} | {normal_plan['verdict']}: {normal_plan['answer']}",
+             f"Pending, premium paid: {[(k, t and t['result']) for k, t in paid_timing.items()]} | "
+             f"{paid_plan['verdict']}: {paid_plan['answer']}",
+             f"Not filed: {[(k, t and t['result']) for k, t in nf_timing.items()]} | {nf_plan['answer']}"]
+    passed = (everify["result"] == "depends" and str(everify["window_from"]) == "2027-03-03"
+              and str(everify["window_to"]) == "2027-05-20"
+              and normal_timing["accept_non_everify_employer"]["result"] == "fails_late"
+              and normal_timing["switch_employers_later"]["result"] == "fails_late"
+              and normal_plan["verdict"] == "depends" and len(normal_plan["depends"]) == 1
+              and len(normal_plan["why_not"]) == 2 and not normal_plan["cannot_check"]
+              and paid_timing["accept_everify_employer"]["result"] == "safe"
+              and paid_plan["verdict"] == "one" and paid_plan["picked"] == "accept_everify_employer"
+              and "whatever the approval date" in paid_plan["answer"]
+              and all(timing for timing in nf_timing.values()))
+    report("N: choosing between offers before approval", lines, passed)
+
+
 if __name__ == "__main__":
     rules = load_rules()
     processing_times = load_processing_times()
@@ -341,4 +389,5 @@ if __name__ == "__main__":
     check_guards(rules, processing_times)
     check_premium_already_paid(rules, processing_times)
     check_wording_fixes(rules, processing_times)
+    check_choosing_between_offers(rules, processing_times)
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

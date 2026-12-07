@@ -267,10 +267,12 @@ def assess(result, profile):
 
     Returns {status, reason, short, rule_paths}: status is complies, rejected or cannot_check;
     reason is the card's sentence (None when it complies); short is a few words for the matrix."""
+    timing = timing_of(result)
+    if result.get("evaluable", True) and timing and timing["result"] in ("fails_late", "fails_limit"):
+        return assess_timing(result, timing, profile)  # fails on timing alone, whatever data is still missing
     if not result.get("evaluable", True) or result.get("missing_data"):
         return {"status": "cannot_check", "reason": cannot_check_line(result)["text"].split(": ", 1)[1],
                 "short": "Can't be checked", "rule_paths": []}
-    timing = timing_of(result)
     if timing and not [event for event in violations(result) if event.get("kind") != "unemployment_limit_exceeded"]:
         return assess_timing(result, timing, profile)
     if not violations(result) and not starts_after_kept_job_start(result):
