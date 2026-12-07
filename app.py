@@ -109,6 +109,8 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-answer-no_decision .st-key-answer-head {
     background: #EEF1F5; border-bottom: 1px solid #D3D8E0; padding: 0.7rem 15px 0.6rem; gap: 0.2rem; }
 .st-key-answer-head h4 { font-size: 1.6rem; line-height: 1.25; padding: 0; }
+/* Red headline: no "link to heading" icon (st.error has no anchors=False option). */
+.st-key-answer-head [data-testid="stAlert"] [data-testid="stHeaderActionElements"] { display: none; }
 .st-key-answer-head [data-testid="stMarkdownContainer"], .st-key-answer-head [data-testid="stCaptionContainer"],
 .st-key-answer-head [data-testid="stCaptionContainer"] p { margin-bottom: 0; }
 [class*="st-key-answer-label-"] p { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia,
@@ -1220,7 +1222,12 @@ what_if = ([] if status["unhandled_case"] or mode != "My own situation"
 section_header(3, "All options", "Every option side by side, with timelines and the figures that differ.")
 compare_box = st.container(key="panel-compare").expander("Compare all options", expanded=False,
                                                          icon=":material/compare_arrows:")
+RULE_BROKEN_COMPARE_NOTE = ("Your situation already breaks a rule, so these comparisons are what-ifs that "
+                            "assume your application is valid.")
 with compare_box:
+    # Same test as the red answer card: the engine reports a VIOLATION today.
+    if not status["unhandled_case"] and any(risk["level"] == "VIOLATION" for risk in status["risks"]):
+        st.info(RULE_BROKEN_COMPARE_NOTE, icon=":material/info:")
     if show_sources:
         st.caption(COMPARE_CAPTION)
     if what_if:
