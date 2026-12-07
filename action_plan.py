@@ -132,6 +132,16 @@ def premium_step(result, rules):
         return None
     days = rule_value(rules, "premium_processing.guarantee_business_days")
     guarantee = approval["date"]
+    if fee["timing"] == "already paid":  # requested before: state the guarantee date, nothing to buy
+        caveats = [f"It counts {days} business days from your request on {requested['date']}.",
+                   f"{guarantee} is when USCIS must act. If it asks for more evidence instead of approving, the "
+                   f"start date has to move again."]
+        today = first_event(result, "today")
+        if today and as_date(guarantee) < as_date(today["date"]):
+            caveats.append("That date has passed. If USCIS hasn't acted on your case, contact USCIS and your DSO.")
+        return step(f"Your premium processing guarantee date is {guarantee}.",
+                    ["premium_processing.guarantee_business_days"],
+                    "your answers (date you requested premium processing)", caveats)
     form = fee["item"].split("(")[-1].rstrip(")") if "(" in fee["item"] else fee["item"]
     return step(f"Request premium processing ({form}, {money(fee)}); the guarantee date is {guarantee}.",
                 ["fees.premium_processing_i907", "premium_processing.guarantee_business_days"],
@@ -292,7 +302,8 @@ def extra_fees(result, complying):
     """Only the fees this option adds that not every complying option has (fees all share, such as
     the I-765 already paid, are left out)."""
     shared = set.intersection(*({cost_signature(cost) for cost in other.get("costs", [])} for other in complying))
-    extras = [cost for cost in result.get("costs", []) if cost_signature(cost) not in shared]
+    extras = [cost for cost in result.get("costs", [])
+              if cost_signature(cost) not in shared and cost.get("timing") != "already paid"]
     if not extras:
         return "no extra fees"
     return " and ".join(f"an extra {money(cost)} {COST_PHRASES.get(cost['source'], 'for the ' + cost['item'])}"

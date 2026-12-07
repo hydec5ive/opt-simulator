@@ -154,9 +154,6 @@ on the page), so their results never change. **My own situation** uses
 today's date: the **As of [date]** button next to **Clear my answers**
 shows it. Click it and pick another date to plan ahead.
 
-**Known limitation:** when "Already paid for premium processing" is
-ticked, the dates assume premium processing is requested today.
-
 ## Live rule check
 
 The box at the top compares those two queries with the date in

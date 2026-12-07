@@ -544,15 +544,6 @@ F1_ONLY_MESSAGE = ("This tool only covers OPT for F-1 students. For other visa t
                    "immigration advisor.")
 
 
-def premium_paid_note(check_date):
-    """Shown while the tool can't use a premium processing request date: the dates assume a request today."""
-    days = rules["premium_processing"]["guarantee_business_days"]["value"]
-    st.warning(f"You've already paid for premium processing, but this tool doesn't use your request date yet. "
-               f"The dates and fee below assume premium processing is requested today, on {check_date}. Your "
-               f"real guarantee date is {days} business days after the date you requested it. Confirm it with "
-               f"your DSO.", icon=":material/warning:")
-
-
 FORM_WARNING_END = "If this is your real {what}, the results below explain what it means."
 
 
@@ -630,7 +621,9 @@ def custom_answers(check_date):
             answers["premium_processing_paid"] = st.checkbox("Already paid for premium processing",
                                                              key="c_premium")
             if answers["premium_processing_paid"]:
-                premium_paid_note(check_date)
+                answers["premium_requested_date"] = st.date_input(
+                    "Date you requested premium processing", value=None, key="c_premium_date",
+                    help="The guarantee date counts business days from this date.")
         if status == "approved":
             answers["opt_approved_start_date"] = st.date_input("Card start date", value=None, key="c_card_start")
             answers["opt_approved_end_date"] = st.date_input("Card end date", value=None, key="c_card_end")
@@ -738,7 +731,7 @@ with left:
 
 if mode == "My own situation":
     answers = custom_answers(check_date)
-    problems = check_answers(answers)
+    problems = check_answers(answers, check_date)
     unmodeled_picks = list(answers.get("special_situations") or [])
     if answers.get("opt_type") == "pre_completion":
         unmodeled_picks.append("Pre-completion OPT")
@@ -1486,8 +1479,6 @@ def show_plan(plan):
 
 
 with card_spot:
-    if profile.get("premium_processing_paid"):
-        premium_paid_note(check_date)
     show_plan(build_plan(status, plan_results + not_shown, profile, rules))
 
 # ---------------------------------------------------------------------------

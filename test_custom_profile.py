@@ -19,6 +19,10 @@ support in the engine and comparator. Run it with:  python test_custom_profile.p
      start to the guarantee date, and waiting counts to the ESTIMATE.
   K. Form guards: days used already over the limit, an offer before the OPT start, and an
      accepted offer with no job start each give a clear "can't be evaluated" or form message.
+  L. Premium processing already paid: the guarantee counts from the request date the student
+     entered, the fee shows as already paid, the first step states the guarantee date (no
+     "Request premium processing"), "Pay for premium processing" isn't offered, and the form
+     requires a request date between the filing date and the check date.
 None of the checks modifies any file.
 """
 
@@ -26,9 +30,11 @@ import copy
 import re
 from datetime import date
 
+from action_plan import build_plan
 from comparator import compare_scenarios
 from custom_profile import build_profile, check_answers, pick_scenarios, what_if_unknowns
-from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
+from engine import (RuleBook, add_business_days, get_status, load_demo_check_date, load_processing_times,
+                    load_profiles, load_rules)
 
 CHECK_DATE = load_demo_check_date()
 LINE = "=" * 78
@@ -238,6 +244,58 @@ def check_guards(rules, processing_times):
     report("K: form guards", lines, passed)
 
 
+def check_premium_already_paid(rules, processing_times):
+    """L: a premium request the student already made is used as entered, not assumed for the check date."""
+    requested = date(2026, 11, 17)
+    paid = build_profile(student(application_status="pending", application_filed_date="2026-11-10",
+                                 opt_requested_start_date="2027-01-05", offer_start_date="2027-01-12",
+                                 premium_processing_paid=True, premium_requested_date=requested), CHECK_DATE)
+    days = rules["premium_processing"]["guarantee_business_days"]["value"]
+    expected = add_business_days(requested, days, RuleBook(rules))["result_date"]
+    from_check_date = add_business_days(CHECK_DATE, days, RuleBook(rules))["result_date"]
+    status = get_status(paid, CHECK_DATE, rules, processing_times)
+    results = compare_scenarios(paid, paid["scenarios_to_test"], CHECK_DATE, rules, processing_times)["scenarios"]
+    plan = build_plan(status, results, paid, rules)
+
+    def first(result, kind):
+        return next((event["date"] for event in result["events"] if event.get("kind") == kind), None)
+    guarantees = {r["scenario"]: first(r, "approval") for r in results}
+    request_days = {r["scenario"]: first(r, "premium_requested") for r in results}
+    fee_timings = {cost["timing"] for r in results for cost in r["costs"] if "Premium" in cost["item"]}
+    step_texts = [item["text"] for item in [plan.get("answer_step")] + plan["steps"] + plan["alternatives"]
+                  if item and "text" in item]
+    risk = next((r["message"] for r in status["risks"] if r.get("kind") == "pending_offer"), "")
+
+    answers = dict(degree_level="masters", major="Statistics", program_end_date=date(2026, 12, 18),
+                   application_status="pending", application_filed_date=date(2026, 11, 10),
+                   employment_status="offer_accepted", offer_start_date=date(2027, 1, 12),
+                   premium_processing_paid=True)
+    missing = check_answers(dict(answers), CHECK_DATE)
+    too_late = check_answers(dict(answers, premium_requested_date=date(2026, 12, 5)), CHECK_DATE)
+    too_early = check_answers(dict(answers, premium_requested_date=date(2026, 11, 1)), CHECK_DATE)
+    fine = check_answers(dict(answers, premium_requested_date=requested), CHECK_DATE)
+
+    lines = [f"Scenarios: {paid['scenarios_to_test']}",
+             f"Guarantee dates: {guarantees} (expected {expected}; from the check date it would be {from_check_date})",
+             f"Request event dates: {request_days}", f"Premium fee timing: {fee_timings}",
+             f"Plan steps: {step_texts}", f"Status message: {risk[:160]}...",
+             f"Form: missing={missing} too_late={too_late} too_early={too_early} fine={fine}"]
+    passed = (paid["scenarios_to_test"] == ["keep_offer_date_premium_paid", "move_start_to_guarantee"]
+              and expected != from_check_date
+              and set(guarantees.values()) == {expected}
+              and set(request_days.values()) == {requested}
+              and fee_timings == {"already paid"}
+              and not any(text.startswith("Request premium processing") for text in step_texts)
+              and any(text == f"Your premium processing guarantee date is {expected}." for text in step_texts)
+              and not any(r["title"] == "Pay for premium processing" for r in results)
+              and f"requested on {requested}" in risk and str(expected) in risk and "ESTIMATE" not in risk
+              and any("is required" in problem for problem in missing)
+              and any("can't be after" in problem for problem in too_late)
+              and any("can't be before" in problem for problem in too_early)
+              and fine == [])
+    report("L: premium processing already paid", lines, passed)
+
+
 if __name__ == "__main__":
     rules = load_rules()
     processing_times = load_processing_times()
@@ -253,4 +311,5 @@ if __name__ == "__main__":
     check_wording(rules, processing_times)
     check_count_to_work_start(rules, processing_times)
     check_guards(rules, processing_times)
+    check_premium_already_paid(rules, processing_times)
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")
