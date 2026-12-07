@@ -207,6 +207,15 @@ def months_text(profile, eligibility, rule_book):
     return f"{without} or {with_stem}", f"{without_text}; or {with_text} ({eligibility})"
 
 
+def answer_changes_nothing(comparison):
+    """True when every side of a "not sure" comparison shows the same months, STEM answer and outcomes."""
+    def view(side):
+        return (side["total_authorized_months"], side["months_explanation"], side["stem_eligible"],
+                [(result["title"], result["summary"]) for result in side["scenarios"]])
+    sides = comparison["sides"]
+    return len(sides) > 1 and all(view(side) == view(sides[0]) for side in sides)
+
+
 def what_if_unknowns(profile, check_date, rules, processing_times):
     """For each 'not sure' answer, run the engine and comparator with yes and with no; report each side."""
     rule_book = RuleBook(rules)

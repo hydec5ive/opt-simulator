@@ -285,7 +285,10 @@ def common_opt_events(profile, status):
     filed_date = parse_date(profile.get("application_filed_date"))
     if filed_date:
         events.append(make_event(filed_date, "I-765 filed", OK, kind="filed"))
-    events.append(make_event(status["checked_on"], "Check date (today in this demo)", OK, kind="today"))
+    # Demo students run on a fixed scenario date; a student's own situation runs on today's date.
+    # "custom" is custom_profile.CUSTOM_PROFILE_ID (not imported: custom_profile imports this module).
+    today_label = "Check date (today)" if profile.get("id") == "custom" else "Check date (today in this demo)"
+    events.append(make_event(status["checked_on"], today_label, OK, kind="today"))
     if opt["start_date"] is None:
         return events  # no requested/planned start date entered: no OPT dates to show
     start_word = ("planned" if profile["application_status"] == "not_filed" else

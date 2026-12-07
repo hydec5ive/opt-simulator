@@ -23,6 +23,8 @@ support in the engine and comparator. Run it with:  python test_custom_profile.p
      entered, the fee shows as already paid, the first step states the guarantee date (no
      "Request premium processing"), "Pay for premium processing" isn't offered, and the form
      requires a request date between the filing date and the check date.
+  M. "My own situation" says "Check date (today)"; a "not sure" answer that changes
+     nothing is recognized, so the page shows one line instead of two identical cards.
 None of the checks modifies any file.
 """
 
@@ -32,7 +34,8 @@ from datetime import date
 
 from action_plan import build_plan
 from comparator import compare_scenarios
-from custom_profile import build_profile, check_answers, pick_scenarios, what_if_unknowns
+from custom_profile import (answer_changes_nothing, build_profile, check_answers, pick_scenarios,
+                            what_if_unknowns)
 from engine import (RuleBook, add_business_days, get_status, load_demo_check_date, load_processing_times,
                     load_profiles, load_rules)
 
@@ -296,6 +299,28 @@ def check_premium_already_paid(rules, processing_times):
     report("L: premium processing already paid", lines, passed)
 
 
+def check_wording_fixes(rules, processing_times):
+    """M: own situation says "Check date (today)"; a "not sure" that changes nothing is flagged as such."""
+    own = build_profile(student(), CHECK_DATE)
+    own_label = next(e["label"] for r in compare_scenarios(own, None, CHECK_DATE, rules, processing_times)["scenarios"]
+                     for e in r["events"] if e.get("kind") == "today")
+    arjun = next(p for p in load_profiles() if p["id"] == "early_start_date")
+    demo_label = next(e["label"] for r in compare_scenarios(arjun, None, CHECK_DATE, rules, processing_times)["scenarios"]
+                      for e in r["events"] if e.get("kind") == "today")
+    # Not STEM, so the employer's E-Verify answer can't change anything.
+    same = what_if_unknowns(build_profile(student(stem_designated=False, employer_everify=None), CHECK_DATE),
+                            CHECK_DATE, rules, processing_times)
+    differs = what_if_unknowns(build_profile(student(employer_everify=None), CHECK_DATE),
+                               CHECK_DATE, rules, processing_times)
+    lines = [f"Own situation: {own_label}", f"Demo student: {demo_label}",
+             f"Non-STEM, E-Verify not sure: changes nothing = {[answer_changes_nothing(c) for c in same]}",
+             f"STEM, E-Verify not sure: changes nothing = {[answer_changes_nothing(c) for c in differs]}"]
+    passed = (own_label == "Check date (today)" and demo_label == "Check date (today in this demo)"
+              and [answer_changes_nothing(c) for c in same] == [True]
+              and [answer_changes_nothing(c) for c in differs] == [False])
+    report("M: wording fixes (check date label; a 'not sure' that changes nothing)", lines, passed)
+
+
 if __name__ == "__main__":
     rules = load_rules()
     processing_times = load_processing_times()
@@ -312,4 +337,5 @@ if __name__ == "__main__":
     check_count_to_work_start(rules, processing_times)
     check_guards(rules, processing_times)
     check_premium_already_paid(rules, processing_times)
+    check_wording_fixes(rules, processing_times)
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

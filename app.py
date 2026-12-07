@@ -39,7 +39,7 @@ from datetime import date, datetime
 import streamlit as st
 
 from comparator import SCENARIO_TITLES, compare_scenarios
-from custom_profile import build_profile, check_answers, what_if_unknowns
+from custom_profile import answer_changes_nothing, build_profile, check_answers, what_if_unknowns
 from engine import (RuleBook, get_status, initial_filing_window, load_demo_check_date, load_processing_times,
                     load_profiles, load_rules, requested_start_range)
 import live_check
@@ -1206,6 +1206,9 @@ def show_what_if(comparisons):
         sides = comparison["sides"]
         summaries = [{(r["title"], r["summary"]) for r in side["scenarios"]} for side in sides]
         same_everywhere = set.intersection(*summaries) if summaries else set()
+        if answer_changes_nothing(comparison):
+            st.write("Either answer gives the same result here, so this one doesn't change your options.")
+            continue
         for column, side in zip(st.columns(len(sides), border=True), sides):
             with column:
                 st.markdown(f"**If {side['answer'].lower()}**")
