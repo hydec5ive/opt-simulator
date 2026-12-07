@@ -317,9 +317,10 @@ def get_opt_dates(profile, on_date, rule_book):
             notes.append(f"No {word} OPT start date entered, so the expected OPT start and end dates "
                          f"can't be worked out.")
         else:
+            # USCIS Policy Manual, Vol 2, Part F, Ch 5: the card starts on the later of the two.
             notes.append(
-                "Expected dates assume approval arrives on or before the requested start date. "
-                "The approved card dates may differ. Confirm with your DSO."
+                "The card starts on the later of the requested start date and the approval date, so these "
+                "dates move later if approval comes after the requested start. Confirm with your DSO."
             )
 
     # [rules.json: initial_opt.grace_period_days_after_opt_ends]  (CALENDAR days)
@@ -763,9 +764,15 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
         if job_start and opt_dates["start_date"] and job_start > opt_dates["start_date"]:
             gap = calendar_days_between(opt_dates["start_date"], job_start)
             prefix = f"If {employer} is accepted: starts" if is_competing_offer else f"{employer} starts"
-            add("INFO", f"{prefix} {job_start}, {gap} calendar days after OPT starts "
-                        f"({opt_dates['start_date']}). Those days would count as unemployment.",
-            kind="job_start_gap")
+            if opt_dates["expiry_is_expected"]:  # not approved yet: the card may start later than requested
+                add("INFO", f"{prefix} {job_start}, up to {gap} calendar days after OPT can start "
+                            f"({opt_dates['start_date']}). The card starts on the later of the requested start "
+                            f"and the approval date, so a later approval means fewer of those days count as "
+                            f"unemployment.", kind="job_start_gap")
+            else:
+                add("INFO", f"{prefix} {job_start}, {gap} calendar days after OPT starts "
+                            f"({opt_dates['start_date']}). Those days would count as unemployment.",
+                    kind="job_start_gap")
 
     # --- Requested OPT start outside the allowed range (post-completion OPT, not yet approved) ---
     requested_start = parse_date(profile.get("opt_requested_start_date"))

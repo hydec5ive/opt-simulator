@@ -2,9 +2,9 @@
 Checks for the timeline bars (timeline_bar.py). Run it with:  python test_timeline_bar.py
 
   A. Every event the comparator returns has a kind (the bars find dates by kind, never by label).
-  B. Arjun: one shared range; the shaded stretch is red where the comparator found a
-     violation (the later start, and waiting, where a lost offer passes the limit before
-     approval), hatched amber where work only starts after the offer start.
+  B. Arjun: one shared range; no stretch is red (no option breaks the unemployment limit once
+     the card starts on the later of the requested start and approval); hatched amber where work
+     only starts after the offer start; the later start shows where its approval window opens.
   C. Sofia: the stretch after the limit is red and runs to the bar's end; the bars
      within the limit have none.
   D. Daniel: months differ, so the end of authorized work is drawn and the range
@@ -58,8 +58,12 @@ def check_arjun():
     profile, limit_date, results = run("early_start_date")
     shades = {result["scenario"]: describe(result, profile, limit_date) for result in results}
     lines = [f"Range: {bar_range(results, profile, limit_date, False)}"] + [f"{k}: {v}" for k, v in shades.items()]
-    passed = (shades["negotiate_later_start"][0] == "red" and shades["wait_and_risk_offer"][0] == "red"
-              and shades["pay_premium_processing"][0] == "amber" and shades["premium_plus_short_delay"][0] == "amber")
+    by_name = {result["scenario"]: result for result in results}
+    window = [marker for marker in marker_dates(by_name["negotiate_later_start"], profile, False)
+              if marker[1] == "window"]
+    lines.append(f"Later start window marker: {[(str(m[0]), m[2]) for m in window]}")
+    passed = (all(shade and shade[0] == "amber" for shade in shades.values())
+              and [str(marker[0]) for marker in window] == ["2027-02-09"])
     report("B: Arjun's stretches", lines, passed)
 
 

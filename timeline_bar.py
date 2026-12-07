@@ -52,6 +52,9 @@ LEGEND = ("**Tags** above the timeline name each date: **Today**, **Job** (job s
           "**Striped amber:** work starts after the offer start.  **Striped red:** a rule is broken.  \n"
           "Every option for a student uses the same calendar, so you can compare them top to bottom. Hover any tag "
           "or band for its exact date.")
+# Added to the legend only when a bar shows an approval window (an application not approved yet).
+LEGEND_WINDOW = ("  \n**Window opens** is the earliest approval that keeps that option within the rules; approval "
+                 "can come any day up to the **Approval** tag.")
 
 
 def parse(value):
@@ -169,6 +172,9 @@ def marker_dates(result, profile, show_authorization, merge_days=MERGE_MOVE_DAYS
         else:
             markers.append((job["date"], "job", "job", job["label"]))
     markers += [(event["date"], "approval", "approval", event["label"]) for event in events_of(result, "approval")]
+    # An option that depends on approval timing: where its approval window opens (it closes at "Approval").
+    markers += [(event["date"], "window", "window opens", event["label"])
+                for event in events_of(result, "approval_window_opens")]
     if show_authorization:
         end = authorization_end(result)
         if end:
@@ -214,6 +220,7 @@ TAG_STYLE = {  # kind -> (tag fill, tag text, tag border or None, tag word)
     "job": (DOCKET, "#FFFFFF", None, "Job"),
     "original": ("#FFFFFF", DOCKET, DOCKET, "Original"),
     "approval": (APPROVAL, "#FFFFFF", None, "Approval"),
+    "window": ("#FFFFFF", APPROVAL, APPROVAL, "Window opens"),  # earliest approval that stays within the rules
     "filed": (SLATE, "#FFFFFF", None, "Filed"),
     "end": ("#FFFFFF", DOCKET, DOCKET, "End"),
 }
@@ -230,6 +237,8 @@ def shape_svg(kind, x, y):
     if kind == "original":
         return (f'<circle cx="{x}" cy="{y}" r="5" fill="#FFFFFF" stroke="{DOCKET}" stroke-width="2" '
                 f'stroke-dasharray="2 1.6"/>')
+    if kind == "window":
+        return (f'<circle cx="{x}" cy="{y}" r="5" fill="#FFFFFF" stroke="{APPROVAL}" stroke-width="2"/>')
     if kind == "filed":
         return f'<rect x="{x - 5}" y="{y - 5}" width="10" height="10" rx="2" fill="{fill}" stroke="#FFFFFF" stroke-width="2"/>'
     return f'<circle cx="{x}" cy="{y}" r="6" fill="{fill}" stroke="#FFFFFF" stroke-width="2.5"/>'

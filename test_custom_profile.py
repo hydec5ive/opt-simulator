@@ -14,9 +14,9 @@ support in the engine and comparator. Run it with:  python test_custom_profile.p
   G. "Not sure" STEM degree, and a searching student with no employer yet.
   H. No requested start date: no crash; scenarios that need it say so.
   I. New output uses no ranking or advice words and no gendered pronoun.
-  J. Unemployment runs to the later of the job start and the approval/guarantee date:
-     paying for premium with the offer date unchanged counts the same days as moving the
-     start to the guarantee date, and waiting counts to the ESTIMATE.
+  J. The card starts on the later of the requested start and approval: moving the start to the
+     guarantee date is within the rules whatever the approval date, with a range of days; keeping
+     the offer date (with premium, or waiting) fails on offer timing, not on unemployment days.
   K. Form guards: days used already over the limit, an offer before the OPT start, and an
      accepted offer with no job start each give a clear "can't be evaluated" or form message.
   L. Premium processing already paid: the guarantee counts from the request date the student
@@ -202,11 +202,12 @@ def check_wording(rules, processing_times):
 
 
 def check_count_to_work_start(rules, processing_times):
-    """J: the count never assumes work before authorization."""
+    """J: the count runs from the card start (later of requested start and approval) to the job start."""
     def counts(profile, on_date):
         results = compare_scenarios(profile, ["pay_premium_processing", "premium_plus_short_delay",
                                               "wait_and_risk_offer"], on_date, rules, processing_times)["scenarios"]
-        return {r["scenario"]: r["key_figures"]["unemployment_days_used"] for r in results}, results
+        return {r["scenario"]: (r["key_figures"]["timing"]["result"], r["key_figures"]["unemployment_days_min"],
+                                r["key_figures"]["unemployment_days_used"]) for r in results}, results
 
     arjun = next(p for p in load_profiles() if p["id"] == "early_start_date")
     arjun_counts, arjun_results = counts(arjun, CHECK_DATE)
@@ -216,11 +217,13 @@ def check_count_to_work_start(rules, processing_times):
     own_counts, _ = counts(own, date(2026, 12, 3))
     wait = next(r for r in arjun_results if r["scenario"] == "wait_and_risk_offer")
     lines = [f"Arjun: {arjun_counts}", f"Pending, offer 2027-01-14, start 2026-12-24: {own_counts}"]
-    passed = (arjun_counts["pay_premium_processing"] == arjun_counts["premium_plus_short_delay"] == 9
-              and arjun_counts["wait_and_risk_offer"] == 125
-              and any(e["status"] == "violation" for e in wait["events"])
-              and own_counts["pay_premium_processing"] == own_counts["premium_plus_short_delay"] == 26)
-    report("J: unemployment counted to the day work can start", lines, passed)
+    passed = (arjun_counts["premium_plus_short_delay"] == ("safe", 0, 9)
+              and arjun_counts["pay_premium_processing"][0] == "fails_late"
+              and arjun_counts["wait_and_risk_offer"][0] == "fails_late"
+              and not any(e["status"] == "violation" for e in wait["events"])
+              and own_counts["premium_plus_short_delay"] == ("safe", 0, 26)
+              and own_counts["pay_premium_processing"][0] == "fails_late")
+    report("J: card starts on the later of the requested start and approval", lines, passed)
 
 
 def check_guards(rules, processing_times):

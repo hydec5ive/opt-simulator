@@ -18,11 +18,13 @@ offer starting January 12. Three obvious options:
 - **Pay $1780 for premium processing.** The 30-business-day guarantee ends
   January 14, two days too late. He pays and still loses the offer.
 - **Ask for a later start date** (free, and what everyone would advise).
-  Moving to May 10 creates 125 unemployment days against a 90-day limit.
-  Status lost.
+  Moving to May 10 works only if USCIS approves between February 9 and May
+  10. His card starts on the later of his requested start and the approval
+  date, so an earlier approval puts up to 125 unemployment days against a
+  90-day limit.
 
-The path that works is premium processing plus a two-day delay: $1780 and 9
-unemployment days. No student works that out alone, and no existing tool
+The path that works whatever the approval date is premium processing plus a
+two-day delay: $1780 and at most 9 unemployment days. No student works that out alone, and no existing tool
 shows it.
 
 ## Quick start

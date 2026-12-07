@@ -6,19 +6,24 @@ Checks for the answer card (action_plan.py). Run it with:  python test_action_pl
      can't be checked).
   B. No advice words anywhere in any card.
   C. It never picks when two or more options comply (real results, and Arjun's results
-     with a violation removed by hand).
+     with "Negotiate a later start" marked safe by hand).
   D. Every card ends with the DSO line (the "as soon as possible" one when no option keeps the
      student within the rules); every step names a rule or a Person source.
   E. The none, cannot_work_out and no_decision cases, and the violation card: when the engine
      already finds a violation, the card leads with it and has no steps, with or without
      comparisons.
-  F. Each step is one sentence; Arjun's caveats carry the earliest-start and
-     request-for-evidence notes; fees have no comma; Sofia's card (already working on OPT)
+  F. Each step is one sentence; Arjun's caveats carry the card-start (later of the requested
+     start and approval) and request-for-evidence notes; fees have no comma; Sofia's card (already working on OPT)
      has no EAD-arrival note.
   G. Sofia's identical options read as one answer with no mention of options; Daniel's
      list shows only the fee that differs.
   H. The matrix and the card share one check: "Pay for premium processing" is not within
      the rules, with the card's reason.
+  I. The two added students: Amara's red card; Tomas files now (13 to 49 unemployment days).
+  J. Approval timing: Arjun's "Negotiate a later start" depends on when USCIS acts (window
+     2027-02-09 to 2027-05-10, both caveats); "Pay for premium processing" says it works only if
+     USCIS acts by 2027-01-12; "Wait" fails on offer timing; with no safe option the card says so;
+     "whatever the approval date" appears only for applications not approved yet.
 None of the checks modifies any file.
 """
 
@@ -93,7 +98,7 @@ def check_verdicts():
              f"Daniel: {daniel['verdict']}, {len(daniel['alternatives'])} listed, "
              f"{len(daniel['cannot_check'])} can't be checked | {daniel['answer']}"]
     passed = (arjun["verdict"] == "one" and arjun["picked"] == "premium_plus_short_delay"
-              and len(arjun["why_not"]) == 3
+              and len(arjun["why_not"]) == 2 and len(arjun["depends"]) == 1
               and sofia["verdict"] == "several" and sofia["picked"] is None and len(sofia["merged"]) == 2
               and len(sofia["why_not"]) == 1
               and daniel["verdict"] == "several" and daniel["picked"] is None
@@ -114,13 +119,11 @@ def check_never_picks():
         passed &= plan["picked"] is None
     profile = PROFILES["early_start_date"]
     status, results = run(profile)
-    for result in results:  # remove the later-start violation by hand, so two options comply
+    for result in results:  # mark the later start safe by hand, so two options comply
         if result["scenario"] == "negotiate_later_start":
-            for event in result["events"]:
-                if event["status"] == "violation":
-                    event["status"] = "ok"
+            result["key_figures"]["timing"] = dict(result["key_figures"]["timing"], result="safe")
     plan = build_plan(status, results, profile, RULES)
-    lines.append(f"Arjun, later-start violation removed: verdict {plan['verdict']}, picked {plan['picked']}, "
+    lines.append(f"Arjun, later start marked safe: verdict {plan['verdict']}, picked {plan['picked']}, "
                  f"listed {[item['text'] for item in plan['alternatives']]}")
     passed &= plan["verdict"] == "several" and plan["picked"] is None and len(plan["alternatives"]) == 2
     report("C: never picks when two or more comply", lines, passed)
@@ -140,7 +143,8 @@ def check_closing_and_sources():
 def check_edge_states():
     profile = PROFILES["early_start_date"]
     status, results = run(profile)
-    none_plan = build_plan(status, [r for r in results if r["scenario"] != "premium_plus_short_delay"], profile, RULES)
+    none_plan = build_plan(status, [r for r in results if r["scenario"] not in ("premium_plus_short_delay",
+                                                                            "negotiate_later_start")], profile, RULES)
     unhandled = dict(status, unhandled_case=True, message="The grace period after OPT ended on 2026-11-01.")
     unhandled_plan = build_plan(unhandled, results, profile, RULES)
     daniel = PROFILES["everify_choice"]
@@ -159,7 +163,7 @@ def check_edge_states():
              f"no comparisons: {nothing['verdict']} | {nothing['answer']}",
              f"already over the limit: {over_plan['verdict']} | {over_plan['answer']}",
              f"over the limit, no comparisons: {over_alone['verdict']}, {len(over_alone['steps'])} steps"]
-    passed = (none_plan["verdict"] == "none" and none_plan["picked"] is None and len(none_plan["why_not"]) == 3
+    passed = (none_plan["verdict"] == "none" and none_plan["picked"] is None and len(none_plan["why_not"]) == 2
               and none_plan["answer"] == "None of the options we model keeps you within the rules. "
                                          "Speak with your DSO now."
               and unhandled_plan["verdict"] == "cannot_work_out" and not unhandled_plan["steps"]
@@ -181,7 +185,8 @@ def check_refinements():
     long_steps = [item["text"] for plan in variant_cards().values() for item in plan["steps"]
                   if ". " in item["text"].rstrip(".")]
     lines.append(f"Steps longer than one sentence: {long_steps or 'none'}")
-    passed = (any("The earliest possible start is 2027-01-14. Work can begin only once your EAD card has arrived"
+    passed = (any("Your card starts on the later of your requested start (2027-01-05) and the approval date, so "
+                  "between 2027-01-05 and 2027-01-14. Work can begin only once your EAD card has arrived"
                   in caveat for caveat in caveats)
               and any("2027-01-14 is when USCIS must act. If it asks for more evidence instead of approving, the "
                       "start date has to move again." in caveat for caveat in caveats)
@@ -212,13 +217,17 @@ def check_matrix_matches_card():
     for result in results:
         check = assess(result, profile)
         line = next((item["text"] for item in plan["why_not"] if item["text"].startswith(result["title"] + ":")), None)
-        lines.append(f"{result['scenario']}: matrix '{check['short']}' | card {line or '(complies)'}")
+        depends = next((item["text"] for item in plan["depends"] if item["text"].startswith(result["title"] + " (")),
+                       None)
+        lines.append(f"{result['scenario']}: matrix '{check['short']}' | card {line or depends or '(complies)'}")
         if check["status"] == "rejected":
             passed &= line == f"{result['title']}: {check['reason']}"
+        elif check["status"] == "depends":
+            passed &= line is None and depends is not None and depends.endswith(f": {check['reason']}")
         else:
             passed &= line is None and result["scenario"] == plan["picked"]
     premium = assess(next(r for r in results if r["scenario"] == "pay_premium_processing"), profile)
-    passed &= premium["status"] == "rejected" and premium["short"] == "Not within the rules: 2 days late"
+    passed &= premium["status"] == "rejected" and premium["short"] == "Not within the rules: up to 2 days late"
     report("H: matrix outcome and card use the same check", lines, passed)
 
 
@@ -233,9 +242,41 @@ def check_new_demo_students():
               and amara["answer"] == ("Your situation already breaks a rule: you have used 97 unemployment "
                                       "days, over the 90-day limit.")
               and tomas["verdict"] == "one" and tomas["picked"] == "file_now" and tomas["closing"] == CLOSING
-              and "Unemployment days through 2027-06-14: 49 of 90." in tomas_steps
+              and "Unemployment days through 2027-06-14: 13 to 49 of 90, depending on the approval date." in tomas_steps
               and len(tomas["why_not"]) == 1)
     report("I: added students (Amara red card, Tomas files now)", lines, passed)
+
+
+def check_approval_timing():
+    arjun, daniel, tomas = card("early_start_date"), card("everify_choice"), card("not_filed_yet")
+    depends = arjun["depends"][0]
+    why = {item["text"].split(":")[0]: item["text"] for item in arjun["why_not"]}
+    profile = PROFILES["early_start_date"]
+    status, results = run(profile)
+    only_window = build_plan(status, [r for r in results if r["scenario"] != "premium_plus_short_delay"], profile, RULES)
+    lines = [f"Arjun depends: {depends['text']} | {depends['caveats']}",
+             f"Arjun why not: {list(why.values())}",
+             f"No safe option: {only_window['verdict']} | {only_window['answer']} | {only_window['closing']}",
+             f"Daniel (approved): {daniel['answer']}"]
+    passed = (depends["text"] == "Negotiate a later start date (2027-05-10, no extra fees): within the rules only "
+                                 "if USCIS approves between 2027-02-09 and 2027-05-10."
+              and depends["caveats"] == ["An earlier approval starts the card sooner, and more than 90 unemployment "
+                                         "days pass before 2027-05-10 (up to 125).",
+                                         "If approval comes after 2027-05-10, the job start would have to move "
+                                         "again; 80% of cases are completed by that ESTIMATE."]
+              and why["Pay for premium processing"].endswith("It works only if USCIS acts by 2027-01-12, before "
+                                                             "its deadline.")
+              and why["Wait (no action)"] == ("Wait (no action): approval can come as late as the normal processing "
+                                              "ESTIMATE (2027-05-10), 118 calendar days after the 2027-01-12 job "
+                                              "start it keeps, and work can't begin before approval.")
+              and "unemployment" not in why["Wait (no action)"]
+              and arjun["answer"] == ("One option keeps you within the rules whatever the approval date: Premium "
+                                      "processing + short delay.")
+              and tomas["answer"].startswith("One option keeps you within the rules whatever the approval date:")
+              and "whatever" not in daniel["answer"]
+              and only_window["verdict"] == "depends" and only_window["picked"] is None
+              and only_window["closing"] == CLOSING_NO_OPTION and len(only_window["depends"]) == 1)
+    report("J: approval timing (depends, why not, no safe option, headline)", lines, passed)
 
 
 if __name__ == "__main__":
@@ -248,4 +289,5 @@ if __name__ == "__main__":
     check_merge_and_fees()
     check_matrix_matches_card()
     check_new_demo_students()
+    check_approval_timing()
     print(f"{sum(RESULTS)} of {len(RESULTS)} checks passed")

@@ -12,9 +12,18 @@ How options are sorted:
                 start the option keeps (rules.json employment_rules.may_work_before_ead_approved:
                 work can't begin before the EAD is approved, so the student would either
                 work before approval or miss the start)
+  depends       an application not approved yet, where the option stays within the rules only
+                if approval comes inside a window (the comparator's approval timing); listed under
+                its own heading with the window, never picked
   cannot check  the comparator couldn't evaluate it, or it names missing data; these are
                 never counted and never picked
-  complies      everything else
+  complies      everything else (for an application not approved yet: within the rules whatever
+                the approval date)
+
+Approval timing (comparator.approval_timing): the card starts on the later of the requested
+start and the approval date, and approval can come any day up to the premium guarantee date or
+the normal processing ESTIMATE. An option fails when approval can come after the job start it
+keeps, since the offer can then start before approval.
 
 The tool picks an option only when the rules leave exactly one. With two or more it
 lists them with the figures that differ and picks none; when they lead to the same
@@ -32,6 +41,9 @@ EARLIEST_START_NOTE = ("The earliest possible start is {date}. Work can begin on
                        "and its start date has been reached. Mailing time isn't modeled, so confirm the start "
                        "date with your DSO.")
 NUMBER_WORDS = {2: "Two", 3: "Three", 4: "Four"}
+TIMING_STATUSES = ("pending", "not_filed")  # applications whose card dates depend on when USCIS acts
+# The options that keep the offer date with premium processing: they work if USCIS happens to act early.
+PREMIUM_KEEPS_OFFER = ("pay_premium_processing", "keep_offer_date_premium_paid")
 
 
 def as_date(value):
@@ -81,11 +93,19 @@ def violations(result):
     return [event for event in result["events"] if event.get("status") == "violation"]
 
 
+def timing_of(result):
+    return result.get("key_figures", {}).get("timing")
+
+
 def sort_options(results, profile):
-    groups = {"complies": [], "rejected": [], "cannot_check": []}
+    groups = {"complies": [], "depends": [], "rejected": [], "cannot_check": []}
     for result in results:
         groups[assess(result, profile)["status"]].append(result)
-    return groups["complies"], groups["rejected"], groups["cannot_check"]
+    return groups["complies"], groups["depends"], groups["rejected"], groups["cannot_check"]
+
+
+def count_text(low, high, limit):
+    return f"{high} of {limit}" if low is None or low == high else f"{low} to {high} of {limit}"
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +140,10 @@ def filing_step(result):
     approval = first_event(result, "approval")
     text = f"File the I-765 on {filed[0]['date']} ({money(fee)})." if fee else f"File the I-765 on {filed[0]['date']}."
     caveats = [f"The normal processing ESTIMATE that follows is {approval['date']}."] if approval else []
+    timing = timing_of(result)
+    if approval and timing and timing.get("percentile") is not None:
+        caveats = [f"The normal processing ESTIMATE that follows is {approval['date']}; {timing['percentile']}% of "
+                   f"cases are completed by then, so a slower case would move the job start."]
     return step(text, [fee["source"].removeprefix("rules.json: ")] if fee else [],
                 "processing_times.json (normal processing ESTIMATE)" if approval else None, caveats)
 
@@ -175,6 +199,17 @@ def job_step(result, status, profile, rules):
             paths = ["premium_processing.guarantee_business_days"] if first_event(result, "premium_requested") else []
         else:
             text = f"Start at {employer} on {job['date']}."
+    timing = timing_of(result)
+    if timing:  # not approved yet: the card start depends on when USCIS acts
+        word = "planned" if profile.get("application_status") == "not_filed" else "requested"
+        span = (f"on {timing['card_from']}" if timing["card_from"] == timing["card_to"]
+                else f"between {timing['card_from']} and {timing['card_to']}")
+        caveats.append(f"Your card starts on the later of your {word} start ({timing['requested_start']}) and the "
+                       f"approval date, so {span}. Work can begin only once your EAD card has arrived and its "
+                       f"start date has been reached. Mailing time isn't modeled, so confirm the start date with "
+                       f"your DSO.")
+        paths.append(EAD_RULE)
+        return step(text, paths, source, caveats)
     earliest = earliest_start(result, status, profile)
     if earliest:
         caveats.append(EARLIEST_START_NOTE.format(date=earliest))
@@ -190,6 +225,10 @@ def unemployment_step(result, profile):
     through = max((day for day in dates if day is not None), default=None)
     if used is None or limit is None or through is None:
         return None
+    low = figures.get("unemployment_days_min")
+    if low is not None and low != used:
+        return step(f"Unemployment days through {through}: {low} to {used} of {limit}, depending on the approval "
+                    f"date.", [unemployment_path(profile)], "your answers (OPT start and unemployment days used)")
     return step(f"Unemployment days through {through}: {used} of {limit}.", [unemployment_path(profile)],
                 "your answers (OPT start and unemployment days used)")
 
@@ -231,6 +270,9 @@ def assess(result, profile):
     if not result.get("evaluable", True) or result.get("missing_data"):
         return {"status": "cannot_check", "reason": cannot_check_line(result)["text"].split(": ", 1)[1],
                 "short": "Can't be checked", "rule_paths": []}
+    timing = timing_of(result)
+    if timing and not [event for event in violations(result) if event.get("kind") != "unemployment_limit_exceeded"]:
+        return assess_timing(result, timing, profile)
     if not violations(result) and not starts_after_kept_job_start(result):
         return {"status": "complies", "reason": None, "short": "Within the rules", "rule_paths": []}
     figures = result.get("key_figures", {})
@@ -261,6 +303,57 @@ def assess(result, profile):
             "reason": f"the {figures.get('days_vs_offer_start_date') or 'approval date'} ({work}) is {days} after "
                       f"the {job} job start it keeps, and work can't begin before the EAD is approved.",
             "short": f"Not within the rules: {gap} day{'s' if gap != 1 else ''} late", "rule_paths": [EAD_RULE]}
+
+
+def assess_timing(result, timing, profile):
+    """assess() for an application not approved yet: decided by when approval can come."""
+    limit = timing["limit"]
+    if timing["result"] == "safe":
+        return {"status": "complies", "reason": None, "short": "Within the rules", "rule_paths": []}
+    if timing["result"] == "depends":
+        return {"status": "depends",
+                "reason": f"within the rules only if USCIS approves between {timing['window_from']} and "
+                          f"{timing['window_to']}.",
+                "short": f"Depends: approval {timing['window_from']} to {timing['window_to']}",
+                "rule_paths": [unemployment_path(profile), EAD_RULE]}
+    if timing["result"] == "fails_limit":
+        low = timing["unemployment_min"]
+        return {"status": "rejected",
+                "reason": f"{low} unemployment days by the {timing['job_start']} start even if approval comes on "
+                          f"{timing['approval_by']}, over the {limit}-day limit.",
+                "short": f"VIOLATION: {low} unemployment days", "rule_paths": [unemployment_path(profile)]}
+    late = timing["days_late"]
+    days = f"{late} calendar day{'s' if late != 1 else ''}"
+    reason = (f"approval can come as late as the {timing['approval_label']} ({timing['approval_by']}), {days} "
+              f"after the {timing['job_start']} job start it keeps, and work can't begin before approval.")
+    if result["scenario"] in PREMIUM_KEEPS_OFFER:
+        reason += f" It works only if USCIS acts by {timing['job_start']}, before its deadline."
+    return {"status": "rejected", "reason": reason,
+            "short": f"Not within the rules: up to {late} day{'s' if late != 1 else ''} late",
+            "rule_paths": [EAD_RULE]}
+
+
+def added_fees(result):
+    """The fees this option adds itself (not ones already paid)."""
+    extras = [cost for cost in result.get("costs", []) if cost.get("timing") == "added by this scenario"]
+    if not extras:
+        return "no extra fees"
+    return " and ".join(f"an extra {money(cost)} {COST_PHRASES.get(cost['source'], 'for the ' + cost['item'])}"
+                        for cost in extras)
+
+
+def depends_line(result, profile):
+    """The card's line for an option that is within the rules only inside an approval window."""
+    timing = timing_of(result)
+    verdict = assess(result, profile)
+    caveats = [f"An earlier approval starts the card sooner, and more than {timing['limit']} unemployment days "
+               f"pass before {timing['job_start']} (up to {timing['unemployment_max']})."]
+    later = f"If approval comes after {timing['window_to']}, the job start would have to move again"
+    if timing.get("percentile") is not None:
+        later += f"; {timing['percentile']}% of cases are completed by that ESTIMATE"
+    caveats.append(later + ".")
+    return step(f"{result['title']} ({timing['job_start']}, {added_fees(result)}): {verdict['reason']}",
+                verdict["rule_paths"], None, caveats)
 
 
 def cannot_check_line(result):
@@ -316,7 +409,7 @@ def figures_of(result, complying):
         "fees": extra_fees(result, complying),
         "months": f"{result.get('total_authorized_months')} authorized months",
         "start": f"job start {figures.get('job_start_date')}",
-        "unemployment": f"{figures.get('unemployment_days_used')} of {figures.get('unemployment_days_limit')} "
+        "unemployment": f"{count_text(figures.get('unemployment_days_min'), figures.get('unemployment_days_used'), figures.get('unemployment_days_limit'))} "
                         f"unemployment days",
     }
 
@@ -363,7 +456,7 @@ def build_plan(status, results, profile, rules):
     """Return the answer card as a dict (see the module docstring)."""
     plan = {"verdict": None, "answer": "", "answer_step": None, "picked": None, "steps": [], "alternatives": [],
             "merged": [],
-            "why_not": [], "cannot_check": [], "cannot_check_shared": False, "closing": CLOSING}
+            "depends": [], "why_not": [], "cannot_check": [], "cannot_check_shared": False, "closing": CLOSING}
     if status.get("unhandled_case"):
         message = status.get("message") or "This situation is outside what the tool models."
         # The engine's messages usually end by pointing to the DSO already; don't say it twice.
@@ -384,22 +477,25 @@ def build_plan(status, results, profile, rules):
                            "to this situation.")
         return plan
 
-    complies, rejected, cannot_check = sort_options(results, profile)
+    complies, depends, rejected, cannot_check = sort_options(results, profile)
+    plan["depends"] = [depends_line(result, profile) for result in depends]
     plan["why_not"] = [why_not(result, profile) for result in rejected]
+    # Not approved yet: an option picked or listed is within the rules whatever the approval date.
+    whatever = " whatever the approval date" if profile.get("application_status") in TIMING_STATUSES else ""
     plan["cannot_check"] = cannot_check_lines(cannot_check)
     plan["cannot_check_shared"] = len(cannot_check) > 1 and len(plan["cannot_check"]) == 1  # one reason for all
 
     if len(complies) == 1:
         chosen = complies[0]
         plan.update(verdict="one", picked=chosen["scenario"],
-                    answer=f"One option keeps you within the rules: {chosen['title']}.",
+                    answer=f"One option keeps you within the rules{whatever}: {chosen['title']}.",
                     steps=steps_for(chosen, status, profile, rules))
     elif len(complies) > 1:
         differing, lines = compare(complies)
         steps = shared_steps([steps_for(result, status, profile, rules) for result in complies])
         if differing:
             plan.update(verdict="several", alternatives=lines, steps=steps,
-                        answer="These options keep you within the rules: "
+                        answer=f"These options keep you within the rules{whatever}: "
                                f"{'; '.join(result['title'] for result in complies)}.")
         else:
             # Same outcome either way: one answer, led by the first shared action, with no mention of options.
@@ -413,6 +509,10 @@ def build_plan(status, results, profile, rules):
                 answer = f"{count} options keep you within the rules, with the same dates and figures."
             plan.update(verdict="several", steps=steps, merged=[result["title"] for result in complies],
                         answer=answer, answer_step=answer_step)
+    elif depends:  # nothing is safe whatever the timing, but some options work inside a window
+        plan.update(verdict="depends", closing=CLOSING_NO_OPTION,
+                    answer="No option keeps you within the rules whatever the approval date. The options below "
+                           "depend on when USCIS acts.")
     elif rejected:  # every option breaks a rule (a violation found today is handled above)
         plan.update(verdict="none",
                     answer="None of the options we model keeps you within the rules. Speak with your DSO now.")

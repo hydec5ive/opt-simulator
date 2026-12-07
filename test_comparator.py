@@ -158,16 +158,22 @@ def check_switch_with_test_dates():
     print()
 
 
-def check_negotiate_violation():
-    """Check: Arjun's negotiate scenario raises the unemployment gap to a violation and says so in the summary."""
+def check_negotiate_window():
+    """Check: Arjun's negotiate scenario depends on approval timing (window 2027-02-09 to 2027-05-10), no violation."""
     arjun = next(profile for profile in load_profiles() if profile["id"] == "early_start_date")
     result = compare_scenarios(arjun, ["negotiate_later_start"])["scenarios"][0]
+    timing = result["key_figures"]["timing"]
     has_violation = any(event["status"] == "violation" for event in result["events"])
+    ok = (timing["result"] == "depends" and str(timing["window_from"]) == "2027-02-09"
+          and str(timing["window_to"]) == "2027-05-10" and not has_violation
+          and "only if approval comes between 2027-02-09 and 2027-05-10" in result["summary"]
+          and any(event.get("kind") == "approval_window_opens" for event in result["events"]))
     print("=" * 78)
-    print("CHECK: negotiate_later_start flags the unemployment gap as a violation")
-    print(f"   Violation event present: {has_violation}")
-    print(f"   Summary starts with VIOLATION: {result['summary'].startswith('VIOLATION')}")
-    print(f"   {'PASS' if has_violation and result['summary'].startswith('VIOLATION') else 'FAIL'}")
+    print("CHECK: negotiate_later_start depends on when USCIS acts")
+    print(f"   Timing: {timing['result']}, window {timing['window_from']} to {timing['window_to']}; "
+          f"violation event present: {has_violation}")
+    print(f"   Summary: {result['summary']}")
+    print(f"   {'PASS' if ok else 'FAIL'}")
     print()
 
 
@@ -181,7 +187,9 @@ def check_new_demo_students():
                 and str(now["key_figures"]["filing_date"]) == "2026-12-01"
                 and str(last["key_figures"]["filing_date"]) == "2027-04-27"
                 and not any(e["status"] == "violation" for e in now["events"])
-                and any(e["status"] == "violation" for e in last["events"]))
+                and now["key_figures"]["timing"]["result"] == "safe"
+                and last["key_figures"]["timing"]["result"] == "fails_late"
+                and not any(e["status"] == "violation" for e in last["events"]))
     amara_ok = all(not s["evaluable"] and "over the 90-day limit" in str(s["missing_data"]) for s in amara)
     print("=" * 78)
     print("CHECK: the two added demo students")
@@ -201,6 +209,6 @@ if __name__ == "__main__":
         print_details(comparison)
     check_missing_data_is_named()
     check_switch_with_test_dates()
-    check_negotiate_violation()
+    check_negotiate_window()
     check_neutral_wording(comparisons)
     check_new_demo_students()

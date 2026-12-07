@@ -44,7 +44,7 @@ from engine import (RuleBook, get_status, initial_filing_window, load_demo_check
                     load_profiles, load_rules, requested_start_range)
 import live_check
 from action_plan import assess, build_plan
-from timeline_bar import LEGEND, bar_range, bar_svg, range_size
+from timeline_bar import LEGEND, LEGEND_WINDOW, bar_range, bar_svg, range_size
 
 st.set_page_config(page_title="OPT Timeline Simulator", layout="wide")
 
@@ -115,7 +115,7 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-answer-head [data-testid="stCaptionContainer"] p { margin-bottom: 0; }
 [class*="st-key-answer-label-"] p { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia,
     Cambria, "Times New Roman", serif; font-size: 1.1rem; }
-.st-key-answer-label-whynot, .st-key-answer-label-cannot { border-top: 1px solid #D3D8E0; padding-top: 0.6rem; }
+.st-key-answer-label-depends, .st-key-answer-label-whynot, .st-key-answer-label-cannot { border-top: 1px solid #D3D8E0; padding-top: 0.6rem; }
 /* No rule when a group label comes straight after the answer line (e.g. the red card's "Can't be checked"). */
 [data-testid="stLayoutWrapper"]:has(> .st-key-answer-head) + [data-testid="stLayoutWrapper"] > [class*="st-key-answer-label-"] {
     border-top: 0; padding-top: 0; }
@@ -224,14 +224,16 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-mhead [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 .st-key-mhead p { font-size: 1.02rem; line-height: 1.3; margin: 0 !important; color: #1B2433; }
 .st-key-mbar svg.opt-bar { margin-top: 0.15rem; }
-[class*="st-key-vsum-"], [class*="st-key-vok-"], [class*="st-key-vmaybe-"] { border-radius: 8px;
+[class*="st-key-vsum-"], [class*="st-key-vok-"], [class*="st-key-vdep-"], [class*="st-key-vmaybe-"] { border-radius: 8px;
     padding: 0.45rem 0.65rem !important; border-left-width: 4px !important; border-left-style: solid !important; }
 [class*="st-key-vsum-"] { background: #FBE9E9; border-left-color: #A3161A !important; }
 [class*="st-key-vok-"] { background: #E5F2EA; border-left-color: #2C6E49 !important; }
+[class*="st-key-vdep-"] { background: #FBF1E2; border-left-color: #B7791F !important; }
 [class*="st-key-vmaybe-"] { background: #FBF1D3; border-left-color: #B7791F !important; }
-[class*="st-key-vsum-"] p, [class*="st-key-vok-"] p, [class*="st-key-vmaybe-"] p { font-size: 0.92rem; line-height: 1.35;
+[class*="st-key-vsum-"] p, [class*="st-key-vok-"] p, [class*="st-key-vdep-"] p, [class*="st-key-vmaybe-"] p { font-size: 0.92rem; line-height: 1.35;
     margin-bottom: 0; }
 [class*="st-key-vsum-"] [data-testid="stMarkdownContainer"], [class*="st-key-vok-"] [data-testid="stMarkdownContainer"],
+[class*="st-key-vdep-"] [data-testid="stMarkdownContainer"],
 [class*="st-key-vmaybe-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 [class*="st-key-mrow-"] [data-testid="stMarkdownContainer"] p { font-size: 0.95rem; }
 /* Toggle under the live check. */
@@ -998,7 +1000,14 @@ def cell_work_start(result):
     if figures["work_start_date"] is None:
         return None
     paths, other = offer_comparison_source(result)
-    return cell(str(figures["work_start_date"]), paths, other, note=figures["days_vs_offer_start_date"])
+    timing = figures.get("timing")
+    if timing and timing["result"] in ("safe", "depends"):  # approval comes by the job start in these
+        return cell(str(figures["work_start_date"]), paths, other,
+                    note=f"job start; approval by then ({timing['approval_label']} {timing['approval_by']})")
+    note = figures["days_vs_offer_start_date"]
+    if timing and timing["result"] == "fails_late":
+        note = f"latest approval ({timing['approval_label']})"
+    return cell(str(figures["work_start_date"]), paths, other, note=note)
 
 
 def cell_vs_offer(result):
@@ -1049,6 +1058,13 @@ def cell_unemployment(result):
     if exceeded_on:  # waiting: the day the limit is passed with no work
         note = (f"over the limit from {exceeded_on}" if used > limit
                 else f"if the offer is lost: over the limit from {exceeded_on}")
+    low = figures.get("unemployment_days_min")
+    if low is not None and low != used:  # not approved yet: the count depends on when the card starts
+        timing = figures.get("timing") or {}
+        note = note or (f"within the limit only if approval comes on or after {timing['window_from']}"
+                        if timing.get("result") == "depends" else "depending on the approval date")
+        return cell(f"{low} to {used} of {limit}", [UNEMPLOYMENT_LIMIT_PATH],
+                    f"days used from {profile_source}, projected in calendar days", note=note, violation=low > limit)
     return cell(f"{used} of {limit}", [UNEMPLOYMENT_LIMIT_PATH],
                 f"days used from {profile_source}, projected in calendar days", note=note, violation=used > limit)
 
@@ -1259,7 +1275,9 @@ with compare_box:
             with st.container(horizontal=True, vertical_alignment="center", key="timeline-head"):
                 st.markdown("**Timelines** · same calendar for every option")
                 with st.popover("How to read them", icon=":material/help:"):
-                    st.markdown(LEGEND)
+                    windows = any(event.get("kind") == "approval_window_opens"
+                                  for result in first_pass for event in result["events"])
+                    st.markdown(LEGEND + (LEGEND_WINDOW if windows else ""))
             timeline_spot = st.container()
         with st.container(key="matrix"):
             # Header: option titles. Then placeholders for the bars and outcomes, filled once results exist.
@@ -1331,7 +1349,8 @@ with compare_box:
                         st.caption(f"Scale: {range_size(*bar_dates)}, "
                                    f"same for every option here; the scale differs per student.")
                     for index, result in enumerate(results):
-                        status_word = {"rejected": ("Breaks a rule", "red"), "complies": ("Within the rules", "green")}
+                        status_word = {"rejected": ("Breaks a rule", "red"), "complies": ("Within the rules", "green"),
+                                       "depends": ("Depends on when USCIS acts", "orange")}
                         word, color = status_word.get(assess(result, profile)["status"], ("Can't be checked", "orange"))
                         with st.container(key=f"tl-row-{index}"):
                             name_col, bar_col = st.columns([1.15, 5], vertical_alignment="center", gap="medium")
@@ -1349,13 +1368,17 @@ with compare_box:
                     check = assess(result, profile)
                     missing = (" :orange-badge[missing data]" if result["missing_data"] else "")
                     late_only = check["status"] == "rejected" and not check["short"].startswith("VIOLATION")
-                    help_text = check["reason"] if late_only else ("; ".join(result["missing_data"]) or None)
+                    help_text = (check["reason"] if late_only or check["status"] == "depends"
+                                 else ("; ".join(result["missing_data"]) or None))
                     if check["status"] == "rejected":
                         with st.container(key=f"vsum-{index}"):
                             st.markdown(f":red[**{line}**]{missing}", help=help_text)
                     elif check["status"] == "complies":
                         with st.container(key=f"vok-{index}"):
                             st.markdown(f":green[**{line}**]{missing}", help=help_text)
+                    elif check["status"] == "depends":
+                        with st.container(key=f"vdep-{index}"):
+                            st.markdown(f":orange[**{line}**]{missing}", help=help_text)
                     else:
                         with st.container(key=f"vmaybe-{index}"):
                             st.markdown(f"**{line}**{missing}", help=help_text)
@@ -1375,7 +1398,7 @@ with compare_box:
 
         # Full-width details for each option, one tab each (outside the ruled table).
         subheading("Option details")
-        marks = {"rejected": "✕", "complies": "✓"}
+        marks = {"rejected": "✕", "complies": "✓", "depends": "◐"}
         tab_labels = [f"{marks.get(assess(result, profile)['status'], '?')} {result['title']}" for result in results]
         for tab, result in zip(st.tabs(tab_labels), results):
             with tab:
@@ -1438,9 +1461,11 @@ def answer_tiles(plan):
             tile_cols[1].metric("Work can start", str(figures["work_start_date"]),
                                 help="Comparator: the earliest work start under this option (comparator.py).")
         if figures.get("unemployment_days_used") is not None:
-            tile_cols[2].metric("Unemployment days", f"{figures['unemployment_days_used']} of "
-                                f"{figures['unemployment_days_limit']}",
-                                help="Comparator: unemployment days through the work start (comparator.py).")
+            low, high = figures.get("unemployment_days_min"), figures["unemployment_days_used"]
+            count = f"{high}" if low is None or low == high else f"{low} to {high}"
+            tile_cols[2].metric("Unemployment days", f"{count} of {figures['unemployment_days_limit']}",
+                                help="Comparator: unemployment days through the work start (comparator.py)"
+                                     + ("; the range depends on the approval date." if count != f"{high}" else "."))
 
 
 def show_plan(plan):
@@ -1469,6 +1494,11 @@ def show_plan(plan):
                     plan_item(item, number, bold=True)
         if plan["verdict"] == "one" and plan["picked"]:  # after the steps, so the first step stays on screen
             answer_tiles(plan)
+        if plan["depends"]:
+            with st.container(key="answer-label-depends"):
+                st.markdown("**Depends on when USCIS acts**")
+            for item in plan["depends"]:
+                plan_item(item, icon=":orange[:material/schedule:]")
         if plan["why_not"]:
             with st.container(key="answer-label-whynot"):
                 st.markdown("**Why not the others**")
@@ -1482,7 +1512,7 @@ def show_plan(plan):
             else:
                 for item in plan["cannot_check"]:
                     plan_item(item)
-        if what_if and plan["verdict"] in ("one", "several", "none"):
+        if what_if and plan["verdict"] in ("one", "several", "none", "depends"):
             st.caption("Based on your answers as entered: a \"not sure\" counts as not confirmed. "
                        "\"Compare all options\" shows what each answer changes.")
         st.markdown(f"**{plan['closing']}**")
