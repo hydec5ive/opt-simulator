@@ -750,6 +750,42 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
                         f"({opt_dates['start_date']}). Those days would count as unemployment.",
             kind="job_start_gap")
 
+    # --- Requested OPT start outside the allowed range (post-completion OPT, not yet approved) ---
+    requested_start = parse_date(profile.get("opt_requested_start_date"))
+    if (profile.get("opt_type", "initial") == "initial" and requested_start
+            and profile["application_status"] in ("pending", "not_filed")):
+        program_end = parse_date(profile["program_end_date"])
+        # [rules.json: initial_opt.requested_start_earliest_days_after_program_end]  (CALENDAR days)
+        earliest = program_end + timedelta(days=rule_book.get("initial_opt.requested_start_earliest_days_after_program_end"))
+        # [rules.json: initial_opt.requested_start_latest_days_after_program_end]  (CALENDAR days)
+        latest_days = rule_book.get("initial_opt.requested_start_latest_days_after_program_end")
+        latest = program_end + timedelta(days=latest_days)
+        allowed = (f"Post-completion OPT must start between your program end date ({program_end}) and "
+                   f"{latest_days} days after it ({latest}).")
+        if requested_start < earliest:
+            add("VIOLATION", f"Requested OPT start date {requested_start} is "
+                             f"{calendar_days_between(requested_start, program_end)} calendar days before your "
+                             f"program end date. {allowed}",
+                kind="requested_start_out_of_range", too_early=True, requested_start=requested_start)
+        elif requested_start > latest:
+            add("VIOLATION", f"Requested OPT start date {requested_start} is "
+                             f"{calendar_days_between(program_end, requested_start)} calendar days after your "
+                             f"program end date. {allowed}",
+                kind="requested_start_out_of_range", too_early=False, requested_start=requested_start,
+                latest_days=latest_days)
+
+    # --- Working before the OPT is approved ---
+    # [rules.json: employment_rules.may_work_before_ead_approved]
+    if (profile.get("employment_status") == "employed" and profile.get("opt_type", "initial") == "initial"
+            and profile["application_status"] in ("pending", "not_filed") and not may_work_early):
+        state = "still pending" if profile["application_status"] == "pending" else "not filed yet"
+        conflict = (f" You chose 'Working now', but your job start date is in the future ({offer_start_date})."
+                    if offer_start_date and offer_start_date > on_date else "")
+        add("VIOLATION", f"You're working now, but your OPT application is {state}. Work can't begin before "
+                         f"the EAD is approved and its start date is reached, so this is work without "
+                         f"authorization.{conflict}",
+            kind="working_before_approval", answers_conflict=bool(conflict))
+
     # --- Filing window problems ---
     initial_window = filing_windows["initial_opt"]
     if initial_window.get("filed_inside_window") is False:

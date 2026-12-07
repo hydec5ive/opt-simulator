@@ -164,7 +164,7 @@ def check_count():
               "_note": "text"}
     lines = [f"rules.json: {verified} of {total} verified; _last_reviewed = {rules['_last_reviewed']!r} "
              f"-> {live_check.review_date(rules)}", f"sample: {live_check.verified_count(sample)}"]
-    passed = (total == 29 and live_check.verified_count(sample) == (1, 2)
+    passed = (total == 31 and live_check.verified_count(sample) == (1, 2)
               and live_check.review_date({"_last_reviewed": "2026-12-03"}) == date(2026, 12, 3)
               and live_check.review_date({"_last_reviewed": "NOT YET REVIEWED"}) is None)
     report("G: verification count and date come from rules.json", lines, passed)

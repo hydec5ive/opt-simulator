@@ -2,7 +2,7 @@
   "_comment": "SINGLE SOURCE OF TRUTH for every OPT rule, fee, and deadline. No rule, fee, or duration may be hard-coded anywhere else in the application. Every entry must carry a source_url and a verified_date before the demo.",
   "_schema_version": "0.1",
   "_last_reviewed": "2026-12-07",
-  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED (26 of 29 as of 2026-12-07); the live rule check at the top of the page shows the current count. The live check compares new government publications against this date.",
+  "_last_reviewed_note": "Set _last_reviewed to the ISO date (YYYY-MM-DD) a team member last verified this file. It covers only the entries whose verification_status is VERIFIED (26 of 31 as of 2026-12-07); the live rule check at the top of the page shows the current count. The live check compares new government publications against this date.",
   "_reviewer": "NOT YET ASSIGNED",
 
   "_verification_status_key": {
@@ -39,6 +39,20 @@
       "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
       "verified_date": "2026-12-07",
       "note": "Latest the I-765 may be filed, relative to the program end date"
+    },
+    "requested_start_earliest_days_after_program_end": {
+      "value": 0,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
+      "verified_date": null,
+      "note": "Post-completion OPT: the requested start date may not be before the program end date (0 = the program end date itself is the earliest)"
+    },
+    "requested_start_latest_days_after_program_end": {
+      "value": 60,
+      "verification_status": "NEEDS_VERIFICATION",
+      "source_url": "https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-opt-for-f-1-students",
+      "verified_date": null,
+      "note": "Post-completion OPT: the requested start date may be no later than this many calendar days after the program end date"
     },
     "days_after_dso_recommendation_to_file": {
       "value": 30,
