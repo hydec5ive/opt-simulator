@@ -27,6 +27,37 @@ shows it.
 
 ## Quick start
 
+### Copy and paste
+
+For someone who clicked **Code → Download ZIP** on
+https://github.com/hydec5ive/opt-simulator and unzipped it onto their
+Desktop, so the folder is `opt-simulator-main`. You need Python 3.11 or
+newer (see "Step by step" below to check or install it). Paste one block
+into a terminal and press Return/Enter.
+
+Mac (Terminal):
+
+    cd ~/Desktop/opt-simulator-main
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install -r requirements.txt
+    python -m streamlit run app.py --browser.gatherUsageStats false --server.address localhost
+
+Windows (Command Prompt, not PowerShell):
+
+    cd %USERPROFILE%\Desktop\opt-simulator-main
+    py -m venv .venv
+    .venv\Scripts\activate
+    python -m pip install -r requirements.txt
+    python -m streamlit run app.py --browser.gatherUsageStats false --server.address localhost
+
+If your Desktop is in OneDrive, the first Windows line is
+`cd %USERPROFILE%\OneDrive\Desktop\opt-simulator-main` instead.
+
+Open the address the terminal prints, usually http://localhost:8501.
+
+### Step by step
+
 You need **Python 3.11 or newer** (Streamlit 1.67 requires it; we use
 3.12). Check with `python3 --version` on a Mac or `py --version` on
 Windows. If you don't have it, install it from https://www.python.org/downloads/
@@ -38,24 +69,26 @@ called `opt-simulator-main`), or run:
 
     git clone https://github.com/hydec5ive/opt-simulator.git
 
-**2. Create a virtual environment and install.** Open a terminal in the
-project folder, then:
+(this makes a folder called `opt-simulator`).
+
+**2. Create a virtual environment and install.** Open a terminal **inside
+the project folder**: `opt-simulator-main` if you downloaded the ZIP,
+`opt-simulator` if you cloned. On a Mac, open Terminal, type `cd ` (with a
+space), drag the folder onto the window and press Return. On Windows, open
+the folder in File Explorer, click the address bar, type `cmd` and press
+Enter; Command Prompt opens in that folder. Then:
 
 Mac (Terminal):
 
-    cd opt-simulator
     python3 -m venv .venv
     source .venv/bin/activate
     python -m pip install -r requirements.txt
 
-Windows (PowerShell):
+Windows (Command Prompt):
 
-    cd opt-simulator
     py -m venv .venv
     .venv\Scripts\activate
     python -m pip install -r requirements.txt
-
-If you downloaded the ZIP, use `cd opt-simulator-main` instead.
 
 **3. Run it** (the virtual environment must be active; your prompt starts
 with `(.venv)`):
@@ -66,9 +99,9 @@ Open http://localhost:8501 in your browser (the terminal prints the
 address; use that one if it differs). To stop the app, press **Ctrl+C** in
 the terminal.
 
-Next time, only activate and run: `cd` into the folder, run
-`source .venv/bin/activate` (Mac) or `.venv\Scripts\activate` (Windows),
-then the `python -m streamlit run ...` command.
+Next time, only activate and run: open a terminal in the project folder,
+run `source .venv/bin/activate` (Mac) or `.venv\Scripts\activate`
+(Windows), then the `python -m streamlit run ...` command.
 
 ### Troubleshooting
 
@@ -76,10 +109,11 @@ then the `python -m streamlit run ...` command.
   (not `python`) to create the environment; on Windows use `py`. For
   `streamlit: command not found`, use `python -m streamlit ...` as written
   above, with the virtual environment active.
-- **Windows: "running scripts is disabled on this system"** when
-  activating: run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
-  once in PowerShell, or use Command Prompt and run
-  `.venv\Scripts\activate.bat`.
+- **Windows PowerShell: "running scripts is disabled on this system"**
+  when activating: the steps above use Command Prompt, where this doesn't
+  happen. To stay in PowerShell, run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then
+  activate again.
 - **Port 8501 is already in use** (another copy of the app is running):
   Streamlit doesn't stop; it quietly starts on the next free port and
   prints it, e.g. `URL: http://localhost:8502`. Open the address the
@@ -117,7 +151,8 @@ everything else works offline.
 
 Demo students use a fixed scenario date (set in `profiles.json`, editable
 on the page), so their results never change. **My own situation** uses
-today's date; open "Calculate as of a different date" to change it.
+today's date: the **As of [date]** button next to **Clear my answers**
+shows it. Click it and pick another date to plan ahead.
 
 **Known limitation:** when "Already paid for premium processing" is
 ticked, the dates assume premium processing is requested today.
@@ -178,7 +213,7 @@ it. The engine and comparator are the same ones the demo students use.
 | `live_check.py` | The live rule check: two fixed, read-only government queries, the cache file, and the green/amber decision. Nothing else reads it |
 | `timeline_bar.py` | Draws each scenario's short timeline bar (today, job start, approval, and the stretch that overshoots), all on one scale per student |
 | `action_plan.py` | The answer card at the top of the results: which options keep the student within the rules, numbered steps with dates and fees, and why the others don't. Computes nothing new |
-| `app.py` | The Streamlit interface. Section 2 opens with the answer card; section 3, "Compare all options" (collapsed), is a matrix: options as columns, and only the figures that differ as rows |
+| `app.py` | The Streamlit interface. Section 2 opens with the answer card. Section 3, "Compare all options" (collapsed), has a timelines panel (one bar per option on the same calendar, with a "How to read them" key), a comparison table (options as columns, only the figures that differ as rows) and option-detail tabs (each option's outcome, dated events, authorized months, costs and notes) |
 | `requirements.txt` | The one package the app needs, pinned to the version we test with (`streamlit==1.67.0`). Install with `python -m pip install -r requirements.txt` |
 | `.streamlit/config.toml` | The page theme: colors, with status colors kept for meaning only, and fonts (system fonts only, nothing downloaded) |
 | `test_engine.py`, `test_comparator.py`, `test_custom_profile.py`, `test_timeline_bar.py`, `test_live_check.py`, `test_action_plan.py` | Run these to check the logic without the UI. `test_live_check.py` uses saved API responses in `test_data/live/`, plus one live check that is skipped when offline |
@@ -218,8 +253,15 @@ today's date; the live rule check compares against it.
 If a number is wrong, fix it and tell the team. The app recalculates
 automatically, since nothing is hard-coded.
 
-**Current status (2026-12-04):** 8 of 29 rules are verified: the 90- and
-150-day unemployment limits, the 60-day grace period, the I-765 (initial
-and STEM extension) and I-907 fees, the 30-business-day premium processing guarantee, and the rule that
-work can't begin before the EAD is approved and its start date arrives. The
-processing time is verified too. Everything else still needs checking.
+**Current status (2026-12-07):** 26 of 29 rules are verified, and so is
+the processing time in `processing_times.json`. The three left can't be
+checked against a government page:
+
+- `initial_opt.unemployment_count_as_of_date_required`: not a government
+  rule but our own data requirement. The tool needs the date an
+  unemployment count was taken so it can carry the count forward.
+- `fees.typical_dso_service_fee_range`: each school sets its own DSO fee,
+  so there is no government figure. Treat it as an estimate.
+- `employment_rules.unpaid_work_can_count`: the answer depends on the case
+  and differs between initial OPT and the STEM extension, so there is no
+  single rule to confirm. The tool sends these cases to the DSO.
