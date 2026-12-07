@@ -364,6 +364,7 @@ def check_choosing_between_offers(rules, processing_times):
               and normal_timing["accept_non_everify_employer"]["result"] == "fails_late"
               and normal_timing["switch_employers_later"]["result"] == "fails_late"
               and normal_plan["verdict"] == "depends" and len(normal_plan["depends"]) == 1
+              and normal_plan["closing"] == "Talk to your DSO before accepting an offer."
               and len(normal_plan["why_not"]) == 2 and not normal_plan["cannot_check"]
               and paid_timing["accept_everify_employer"]["result"] == "safe"
               and paid_plan["verdict"] == "one" and paid_plan["picked"] == "accept_everify_employer"

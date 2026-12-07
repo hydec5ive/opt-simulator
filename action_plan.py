@@ -35,6 +35,7 @@ from datetime import date
 
 CLOSING = "Confirm this plan with your DSO before acting."
 CLOSING_NO_OPTION = "Contact your DSO as soon as possible."  # when no option keeps the student within the rules
+CLOSING_DEPENDS = "Talk to your DSO before accepting an offer."  # nothing safe whatever the timing; some options depend on it
 NO_OPTION_VERDICTS = ("none", "cannot_work_out", "violation")
 EAD_RULE = "employment_rules.may_work_before_ead_approved"
 EARLIEST_START_NOTE = ("The earliest possible start is {date}. Work can begin only once your EAD card has arrived "
@@ -512,7 +513,7 @@ def build_plan(status, results, profile, rules):
             plan.update(verdict="several", steps=steps, merged=[result["title"] for result in complies],
                         answer=answer, answer_step=answer_step)
     elif depends:  # nothing is safe whatever the timing, but some options work inside a window
-        plan.update(verdict="depends", closing=CLOSING_NO_OPTION,
+        plan.update(verdict="depends", closing=CLOSING_DEPENDS,
                     answer="No option keeps you within the rules whatever the approval date. The options below "
                            "depend on when USCIS acts.")
     elif rejected:  # every option breaks a rule (a violation found today is handled above)

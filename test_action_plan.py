@@ -8,7 +8,8 @@ Checks for the answer card (action_plan.py). Run it with:  python test_action_pl
   C. It never picks when two or more options comply (real results, and Arjun's results
      with "Negotiate a later start" marked safe by hand).
   D. Every card ends with the DSO line (the "as soon as possible" one when no option keeps the
-     student within the rules); every step names a rule or a Person source.
+     student within the rules, the "before accepting an offer" one when options depend on when
+     USCIS acts); every step names a rule or a Person source.
   E. The none, cannot_work_out and no_decision cases, and the violation card: when the engine
      already finds a violation, the card leads with it and has no steps, with or without
      comparisons.
@@ -30,7 +31,7 @@ None of the checks modifies any file.
 import copy
 import re
 
-from action_plan import CLOSING, CLOSING_NO_OPTION, NO_OPTION_VERDICTS, assess, build_plan
+from action_plan import CLOSING, CLOSING_DEPENDS, CLOSING_NO_OPTION, NO_OPTION_VERDICTS, assess, build_plan
 from comparator import compare_scenarios
 from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
 
@@ -134,7 +135,8 @@ def check_closing_and_sources():
     unsourced = [(name, item["text"][:60]) for name, plan in cards.items() for item in plan["steps"]
                  if not item["rule_paths"] and not item["other_source"]]
     wrong_end = [name for name, plan in cards.items()
-                 if plan["closing"] != (CLOSING_NO_OPTION if plan["verdict"] in NO_OPTION_VERDICTS else CLOSING)]
+                 if plan["closing"] != (CLOSING_NO_OPTION if plan["verdict"] in NO_OPTION_VERDICTS
+                                        else CLOSING_DEPENDS if plan["verdict"] == "depends" else CLOSING)]
     lines = [f"Closing line: {CLOSING}", f"Cards without it: {wrong_end or 'none'}",
              f"Steps without a source: {unsourced or 'none'}"]
     report("D: DSO closing line; every step has a source", lines, not unsourced and not wrong_end)
@@ -275,7 +277,7 @@ def check_approval_timing():
               and tomas["answer"].startswith("One option keeps you within the rules whatever the approval date:")
               and "whatever" not in daniel["answer"]
               and only_window["verdict"] == "depends" and only_window["picked"] is None
-              and only_window["closing"] == CLOSING_NO_OPTION and len(only_window["depends"]) == 1)
+              and only_window["closing"] == CLOSING_DEPENDS and len(only_window["depends"]) == 1)
     report("J: approval timing (depends, why not, no safe option, headline)", lines, passed)
 
 
