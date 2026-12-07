@@ -753,9 +753,14 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     # --- Filing window problems ---
     initial_window = filing_windows["initial_opt"]
     if initial_window.get("filed_inside_window") is False:
-        add("VIOLATION", f"Initial OPT application was filed outside the filing window in rules.json. "
+        # [rules.json: initial_opt.filing_window_days_before_program_end, initial_opt.filing_window_days_after_program_end]
+        days_before = rule_book.get("initial_opt.filing_window_days_before_program_end")
+        days_after = rule_book.get("initial_opt.filing_window_days_after_program_end")
+        add("VIOLATION", f"Initial OPT application was filed outside the filing window ({days_before} days "
+                         f"before to {days_after} days after your program end date). "
                          f"{initial_window['filing_note']} Confirm the application status with your DSO.",
-            kind="filed_outside_window", filing_note=initial_window["filing_note"])
+            kind="filed_outside_window", filing_note=initial_window["filing_note"],
+            filed_early=initial_window["filed_on"] < initial_window["opens_on"])
     # [rules.json: warning_thresholds.filing_window_closing_warn_days]
     closing_warn_days = rule_book.get("warning_thresholds.filing_window_closing_warn_days")
     if (not initial_window.get("filed_on") and initial_window["state"] == "open"

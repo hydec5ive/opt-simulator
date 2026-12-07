@@ -97,7 +97,8 @@ svg.opt-bar { display: block; max-width: 100%; }
 /* The answer card is the one bold element: a Docket rule down the left, a Ledger band behind the answer. */
 [class*="st-key-answer-one"], [class*="st-key-answer-several"], [class*="st-key-answer-no_decision"] {
     border-left: 4px solid #34418F !important; }
-[class*="st-key-answer-none"], [class*="st-key-answer-cannot_work_out"] { border-left: 4px solid #A3161A !important; }
+[class*="st-key-answer-none"], [class*="st-key-answer-cannot_work_out"], [class*="st-key-answer-violation"] {
+    border-left: 4px solid #A3161A !important; }
 /* The band bleeds to the card's edges: its layout wrapper takes the negative margins (card padding is 15px). */
 .st-key-answer-one [data-testid="stLayoutWrapper"]:has(> .st-key-answer-head),
 .st-key-answer-several [data-testid="stLayoutWrapper"]:has(> .st-key-answer-head),
@@ -176,7 +177,7 @@ svg.opt-bar { display: block; max-width: 100%; }
 .st-key-tiles-answer [data-testid="stMetricValue"] { font-size: 1.5rem; color: #34418F; }
 /* The answer card: rounded, lifted. */
 .st-key-answer-one, .st-key-answer-several, .st-key-answer-no_decision, .st-key-answer-none,
-.st-key-answer-cannot_work_out { border-radius: 14px !important; box-shadow: 0 6px 20px rgba(27,36,51,0.07);
+.st-key-answer-cannot_work_out, .st-key-answer-violation { border-radius: 14px !important; box-shadow: 0 6px 20px rgba(27,36,51,0.07);
     overflow: hidden; gap: 0.6rem; }
 [class*="st-key-answer-label-"] { margin-top: 0.1rem; }
 /* Steps: cards with a Docket number. Streamlit pairs a 1rem margin with -1rem on its container; zero both. */
@@ -865,6 +866,9 @@ def show_glance():
         return
     used, limit = unemployment["unemployment_days_used"], unemployment["unemployment_days_limit"]
     upcoming = next_deadline(status, profile.get("stem_designated"))
+    broken = any(risk["level"] == "VIOLATION" for risk in status["risks"])
+    if broken:
+        upcoming = None  # a rule is already broken: no deadline that assumes the application is approved
     limit_path = ("stem_extension.total_unemployment_days_limit" if profile["opt_type"] == "stem_extension"
                   else "initial_opt.unemployment_days_limit")
     with st.container(key="tiles-glance"):
@@ -885,7 +889,7 @@ def show_glance():
                 st.metric("Job starts", str(job_start), help=f"Offer start date: {profile_source}")
                 st.caption(f"In {plural(days_away, 'day')}")
             else:
-                st.metric("Next deadline", str(upcoming[0]) if upcoming else "None found",
+                st.metric("Next deadline", str(upcoming[0]) if upcoming else ("Ask your DSO" if broken else "None found"),
                           help="The nearest upcoming date from the engine's status (engine.py).")
                 if upcoming:
                     st.caption(safe_markdown(upcoming[1][:1].upper() + upcoming[1][1:]))
@@ -1402,7 +1406,7 @@ def show_plan(plan):
     with st.container(border=True, key=f"answer-{plan['verdict']}"):
         answer = f"#### {safe_markdown(plan['answer'])}"
         with st.container(key="answer-head"):  # the answer line and its caveats (a tinted band, see PAGE_CSS)
-            if plan["verdict"] in ("none", "cannot_work_out"):
+            if plan["verdict"] in ("none", "cannot_work_out", "violation"):
                 st.error(answer, icon="🛑")
             else:
                 st.markdown(answer)

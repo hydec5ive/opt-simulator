@@ -26,7 +26,7 @@ from datetime import date
 
 CLOSING = "Confirm this plan with your DSO before acting."
 CLOSING_NO_OPTION = "Contact your DSO as soon as possible."  # when no option keeps the student within the rules
-NO_OPTION_VERDICTS = ("none", "cannot_work_out")
+NO_OPTION_VERDICTS = ("none", "cannot_work_out", "violation")
 EAD_RULE = "employment_rules.may_work_before_ead_approved"
 EARLIEST_START_NOTE = ("The earliest possible start is {date}. Work can begin only once your EAD card has arrived "
                        "and its start date has been reached. Mailing time isn't modeled, so confirm the start "
@@ -325,6 +325,20 @@ def shared_steps(step_lists):
 # The card
 # ---------------------------------------------------------------------------
 
+def violation_reason(risk):
+    """One plain clause for a VIOLATION the engine found today, from the figures it already reports."""
+    facts = risk.get("facts", {})
+    if risk.get("kind") == "filed_outside_window":
+        return ("your application was filed before the filing window opened" if facts.get("filed_early")
+                else "your application was filed after the filing window closed")
+    if risk.get("kind") == "unemployment_over_limit":
+        return f"you have used {facts['used']} unemployment days, over the {facts['limit']}-day limit"
+    if risk.get("kind") == "filing_window_closed":
+        return f"the filing window closed on {facts['closes_on']} and no filing date is recorded"
+    message = risk["message"].rstrip(".")
+    return message[:1].lower() + message[1:]
+
+
 def build_plan(status, results, profile, rules):
     """Return the answer card as a dict (see the module docstring)."""
     plan = {"verdict": None, "answer": "", "answer_step": None, "picked": None, "steps": [], "alternatives": [],
@@ -335,6 +349,14 @@ def build_plan(status, results, profile, rules):
         # The engine's messages usually end by pointing to the DSO already; don't say it twice.
         answer = message if "DSO" in message else f"{message} Speak with your DSO."
         plan.update(verdict="cannot_work_out", answer=answer, closing=CLOSING_NO_OPTION)
+        return plan
+    # A rule is already broken today: say so first, and show no steps that assume an approval.
+    violations = [risk for risk in status.get("risks", []) if risk.get("level") == "VIOLATION"]
+    if violations:
+        lead = "Your situation already breaks a rule" if len(violations) == 1 else \
+            f"Your situation already breaks {len(violations)} rules"
+        plan.update(verdict="violation", closing=CLOSING_NO_OPTION,
+                    answer=f"{lead}: {'; '.join(violation_reason(risk) for risk in violations)}.")
         return plan
     if not results:
         plan.update(verdict="no_decision",
@@ -371,8 +393,7 @@ def build_plan(status, results, profile, rules):
                 answer = f"{count} options keep you within the rules, with the same dates and figures."
             plan.update(verdict="several", steps=steps, merged=[result["title"] for result in complies],
                         answer=answer, answer_step=answer_step)
-    elif rejected or any(risk.get("level") == "VIOLATION" for risk in status.get("risks", [])):
-        # every option breaks a rule, or the engine already finds a violation today
+    elif rejected:  # every option breaks a rule (a violation found today is handled above)
         plan.update(verdict="none",
                     answer="None of the options we model keeps you within the rules. Speak with your DSO now.")
     else:

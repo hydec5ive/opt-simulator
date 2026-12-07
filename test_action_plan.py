@@ -9,8 +9,9 @@ Checks for the answer card (action_plan.py). Run it with:  python test_action_pl
      with a violation removed by hand).
   D. Every card ends with the DSO line (the "as soon as possible" one when no option keeps the
      student within the rules); every step names a rule or a Person source.
-  E. The none, cannot_work_out and no_decision cases (none also when the engine already
-     finds a violation and no option can be checked).
+  E. The none, cannot_work_out and no_decision cases, and the violation card: when the engine
+     already finds a violation, the card leads with it and has no steps, with or without
+     comparisons.
   F. Each step is one sentence; Arjun's caveats carry the earliest-start and
      request-for-evidence notes; fees have no comma; Sofia's card (already working on OPT)
      has no EAD-arrival note.
@@ -151,17 +152,23 @@ def check_edge_states():
     over["unemployment_days_used"] = 95  # already over the limit: every option is "can't be checked"
     o_status, o_results = run(over)
     over_plan = build_plan(o_status, o_results, over, RULES)
+    over_alone = build_plan(o_status, [], over, RULES)  # a violation and no comparisons: not "nothing to decide"
     lines = [f"all rejected: {none_plan['verdict']} | {none_plan['answer']}",
              f"unhandled: {unhandled_plan['verdict']} | {unhandled_plan['answer']}",
              f"only missing data: {only_missing['verdict']} | {only_missing['answer']}",
              f"no comparisons: {nothing['verdict']} | {nothing['answer']}",
-             f"already over the limit: {over_plan['verdict']}, {len(over_plan['cannot_check'])} can't be checked"]
+             f"already over the limit: {over_plan['verdict']} | {over_plan['answer']}",
+             f"over the limit, no comparisons: {over_alone['verdict']}, {len(over_alone['steps'])} steps"]
     passed = (none_plan["verdict"] == "none" and none_plan["picked"] is None and len(none_plan["why_not"]) == 3
               and none_plan["answer"] == "None of the options we model keeps you within the rules. "
                                          "Speak with your DSO now."
               and unhandled_plan["verdict"] == "cannot_work_out" and not unhandled_plan["steps"]
               and only_missing["verdict"] == "cannot_work_out" and only_missing["picked"] is None
-              and nothing["verdict"] == "no_decision" and over_plan["verdict"] == "none")
+              and nothing["verdict"] == "no_decision"
+              and over_plan["verdict"] == "violation" and not over_plan["steps"]
+              and over_plan["answer"] == "Your situation already breaks a rule: you have used 95 unemployment "
+                                        "days, over the 90-day limit."
+              and over_alone["verdict"] == "violation" and over_alone["closing"] == CLOSING_NO_OPTION)
     report("E: none, cannot_work_out and no_decision", lines, passed)
 
 
