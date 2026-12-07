@@ -334,7 +334,8 @@ def violation_reason(risk):
     if risk.get("kind") == "unemployment_over_limit":
         return f"you have used {facts['used']} unemployment days, over the {facts['limit']}-day limit"
     if risk.get("kind") == "requested_start_out_of_range":
-        return ("your requested OPT start date is before your program end date" if facts.get("too_early")
+        return (f"your requested OPT start date is too early (it must be {facts['allowed_from']})"
+                if facts.get("too_early")
                 else f"your requested OPT start date is more than {facts['latest_days']} days after your "
                      f"program end date")
     if risk.get("kind") == "working_before_approval":

@@ -40,7 +40,8 @@ import streamlit as st
 
 from comparator import SCENARIO_TITLES, compare_scenarios
 from custom_profile import build_profile, check_answers, what_if_unknowns
-from engine import get_status, load_demo_check_date, load_processing_times, load_profiles, load_rules
+from engine import (RuleBook, get_status, initial_filing_window, load_demo_check_date, load_processing_times,
+                    load_profiles, load_rules, requested_start_range)
 import live_check
 from action_plan import assess, build_plan
 from timeline_bar import LEGEND, bar_range, bar_svg, range_size
@@ -552,8 +553,19 @@ def premium_paid_note(check_date):
                f"your DSO.", icon=":material/warning:")
 
 
+FORM_WARNING_END = "If this is your real {what}, the results below explain what it means."
+
+
+def form_warning(text):
+    """An inline warning under a form field: it never blocks input and changes no calculation."""
+    st.warning(text, icon=":material/warning:")
+
+
 def custom_answers(check_date):
-    """The form for a student's own situation. Fields appear only when they apply."""
+    """The form for a student's own situation. Fields appear only when they apply.
+    Inline warnings use the engine's own helpers and rules.json values, so they name the same dates
+    and wording as the results."""
+    form_rules = RuleBook(rules)
     # The tool covers F-1 OPT only: anyone else stops here, before the rest of the form.
     visa = st.radio("Are you on an F-1 student visa?", ["Yes", "No"], index=None, horizontal=True, key="c_f1")
     if visa is None:
@@ -585,8 +597,18 @@ def custom_answers(check_date):
         status = st.radio("Application status", list(APPLICATION_LABELS), format_func=APPLICATION_LABELS.get,
                           key="c_app_status")
         answers["application_status"] = status
+        initial = answers["opt_type"] == "initial"
+        program_end = answers["program_end_date"]
         if status in ("pending", "approved"):
-            answers["application_filed_date"] = st.date_input("Date filed", value=None, key="c_filed")
+            filed = answers["application_filed_date"] = st.date_input("Date filed", value=None, key="c_filed")
+            if initial and program_end and filed:
+                opens_on, closes_on, days_before, days_after = initial_filing_window(program_end, form_rules)
+                if filed < opens_on:
+                    form_warning(f"This is before your filing window opened on {opens_on} ({days_before} days "
+                                 f"before your program end date). " + FORM_WARNING_END.format(what="filing date"))
+                elif filed > closes_on:
+                    form_warning(f"This is after your filing window closed on {closes_on} ({days_after} days "
+                                 f"after your program end date). " + FORM_WARNING_END.format(what="filing date"))
         how = st.radio("Filed online or on paper?" if status != "not_filed" else "Will you file online or on paper?",
                        ["Online", "Paper"], horizontal=True, key="c_online")
         answers["filed_online"] = how == "Online"
@@ -595,6 +617,12 @@ def custom_answers(check_date):
                 "Requested OPT start date" if status == "pending" else "OPT start date you plan to request",
                 value=None, key="c_requested_start",
                 help="Optional. Without it, the expected OPT end date can't be worked out.")
+            requested = answers["opt_requested_start_date"]
+            if initial and program_end and requested:
+                earliest, latest, _, _, allowed = requested_start_range(program_end, form_rules)
+                if requested < earliest or requested > latest:
+                    form_warning(f"This is outside the allowed range. {allowed} "
+                                 + FORM_WARNING_END.format(what="start date"))
             centers = list((processing_times or {}).get("service_centers", {}))
             answers["service_center"] = st.selectbox("Service center", centers, key="c_center",
                                                      help="Choices come from processing_times.json.")
@@ -614,12 +642,22 @@ def custom_answers(check_date):
         employment = st.radio("Employment status", list(EMPLOYMENT_LABELS), format_func=EMPLOYMENT_LABELS.get,
                               key="c_employment")
         answers["employment_status"] = employment
+        employment_note = st.container()  # filled below, once the job start date is known
         if employment in ("offer_accepted", "employed"):
             answers["current_employer"] = st.text_input("Employer", key="c_employer")
             answers["employer_everify"] = yes_no_unsure("Employer enrolled in E-Verify?", "c_everify")
             answers["offer_start_date"] = st.date_input(
                 "Job start date" if employment == "offer_accepted" else "Job start date (optional)",
                 value=None, key="c_offer_start")
+        # [rules.json: employment_rules.may_work_before_ead_approved]
+        if (employment == "employed" and status in ("pending", "not_filed") and initial
+                and not form_rules.get("employment_rules.may_work_before_ead_approved")):
+            job_start = answers.get("offer_start_date")
+            conflict = (" You chose 'Working now', but your job start date is in the future."
+                        if job_start and job_start > check_date else "")
+            with employment_note:
+                form_warning("Working before your card is approved isn't allowed on OPT. "
+                             + FORM_WARNING_END.format(what="situation") + conflict)
         if employment == "unemployed" and status == "approved":
             answers["last_employment_end_date"] = st.date_input("Last job ended (optional)", value=None,
                                                                 key="c_last_job")

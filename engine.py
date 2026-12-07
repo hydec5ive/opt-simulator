@@ -568,20 +568,37 @@ def get_stem_eligibility(profile, rule_book):
     return {"eligible": eligible, "reasons": reasons}
 
 
-def get_filing_windows(profile, on_date, opt_dates, stem_eligibility, rule_book):
-    """Report the initial OPT filing window and the STEM extension window (CALENDAR days)."""
-    program_end_date = parse_date(profile["program_end_date"])
-
+def initial_filing_window(program_end_date, rule_book):
+    """The initial OPT filing window: (opens_on, closes_on, days_before, days_after), CALENDAR days.
+    Shared by the engine and the form's inline warnings, so both name the same dates."""
     # [rules.json: initial_opt.filing_window_days_before_program_end]  (CALENDAR days)
     days_before = rule_book.get("initial_opt.filing_window_days_before_program_end")
     # [rules.json: initial_opt.filing_window_days_after_program_end]  (CALENDAR days)
     days_after = rule_book.get("initial_opt.filing_window_days_after_program_end")
+    return (program_end_date - timedelta(days=days_before), program_end_date + timedelta(days=days_after),
+            days_before, days_after)
 
-    initial_window = describe_window(
-        on_date,
-        opens_on=program_end_date - timedelta(days=days_before),
-        closes_on=program_end_date + timedelta(days=days_after),
-    )
+
+def requested_start_range(program_end_date, rule_book):
+    """The allowed requested start dates for post-completion OPT, CALENDAR days.
+    Returns (earliest, latest, latest_days, allowed_from, rule_in_words); shared with the form's warnings."""
+    # [rules.json: initial_opt.requested_start_earliest_days_after_program_end]  (CALENDAR days)
+    earliest_days = rule_book.get("initial_opt.requested_start_earliest_days_after_program_end")
+    # [rules.json: initial_opt.requested_start_latest_days_after_program_end]  (CALENDAR days)
+    latest_days = rule_book.get("initial_opt.requested_start_latest_days_after_program_end")
+    allowed_from = {0: "on or after your program end date", 1: "after your program end date"}.get(
+        earliest_days, f"at least {earliest_days} days after your program end date")
+    latest = program_end_date + timedelta(days=latest_days)
+    words = (f"Post-completion OPT must start {allowed_from} ({program_end_date}) and no later than "
+             f"{latest_days} days after it ({latest}).")
+    return program_end_date + timedelta(days=earliest_days), latest, latest_days, allowed_from, words
+
+
+def get_filing_windows(profile, on_date, opt_dates, stem_eligibility, rule_book):
+    """Report the initial OPT filing window and the STEM extension window (CALENDAR days)."""
+    program_end_date = parse_date(profile["program_end_date"])
+    opens_on, closes_on, _, _ = initial_filing_window(program_end_date, rule_book)
+    initial_window = describe_window(on_date, opens_on=opens_on, closes_on=closes_on)
 
     # Was the application filed inside that window?
     filed_date = parse_date(profile.get("application_filed_date"))
@@ -755,24 +772,15 @@ def get_risks(profile, on_date, opt_dates, unemployment, filing_windows, process
     if (profile.get("opt_type", "initial") == "initial" and requested_start
             and profile["application_status"] in ("pending", "not_filed")):
         program_end = parse_date(profile["program_end_date"])
-        # [rules.json: initial_opt.requested_start_earliest_days_after_program_end]  (CALENDAR days)
-        earliest = program_end + timedelta(days=rule_book.get("initial_opt.requested_start_earliest_days_after_program_end"))
-        # [rules.json: initial_opt.requested_start_latest_days_after_program_end]  (CALENDAR days)
-        latest_days = rule_book.get("initial_opt.requested_start_latest_days_after_program_end")
-        latest = program_end + timedelta(days=latest_days)
-        allowed = (f"Post-completion OPT must start between your program end date ({program_end}) and "
-                   f"{latest_days} days after it ({latest}).")
-        if requested_start < earliest:
-            add("VIOLATION", f"Requested OPT start date {requested_start} is "
-                             f"{calendar_days_between(requested_start, program_end)} calendar days before your "
-                             f"program end date. {allowed}",
-                kind="requested_start_out_of_range", too_early=True, requested_start=requested_start)
-        elif requested_start > latest:
-            add("VIOLATION", f"Requested OPT start date {requested_start} is "
-                             f"{calendar_days_between(program_end, requested_start)} calendar days after your "
-                             f"program end date. {allowed}",
-                kind="requested_start_out_of_range", too_early=False, requested_start=requested_start,
-                latest_days=latest_days)
+        earliest, latest, latest_days, allowed_from, allowed = requested_start_range(program_end, rule_book)
+        offset = calendar_days_between(program_end, requested_start)  # negative: before the program end
+        relation = (f"{-offset} calendar days before your program end date" if offset < 0
+                    else "your program end date" if offset == 0
+                    else f"{offset} calendar days after your program end date")
+        if requested_start < earliest or requested_start > latest:
+            add("VIOLATION", f"Requested OPT start date {requested_start} is {relation}. {allowed}",
+                kind="requested_start_out_of_range", too_early=requested_start < earliest,
+                requested_start=requested_start, latest_days=latest_days, allowed_from=allowed_from)
 
     # --- Working before the OPT is approved ---
     # [rules.json: employment_rules.may_work_before_ead_approved]

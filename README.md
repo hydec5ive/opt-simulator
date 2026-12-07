@@ -162,7 +162,7 @@ ticked, the dates assume premium processing is requested today.
 The box at the top compares those two queries with the date in
 `rules.json` → `_last_reviewed`, which a person sets after verifying the
 rules (it covers only the entries marked `VERIFIED`; the box shows how
-many, e.g. "26 of 31 rules checked by a person so far").
+many, e.g. "27 of 31 rules checked by a person so far").
 
 - **Green:** nothing published after that date.
 - **Amber:** a final rule, or an eCFR amendment of 8 CFR 214.2, is dated
@@ -253,13 +253,17 @@ today's date; the live rule check compares against it.
 If a number is wrong, fix it and tell the team. The app recalculates
 automatically, since nothing is hard-coded.
 
-**Current status (2026-12-07):** 26 of 31 rules are verified, and so is
-the processing time in `processing_times.json`. Two were added on
-2026-12-07 and still need checking against the USCIS OPT page (their
-`source_url`): `initial_opt.requested_start_earliest_days_after_program_end`
-(0) and `initial_opt.requested_start_latest_days_after_program_end` (60),
-the range a post-completion OPT start date must fall in. The other three
-left can't be checked against a government page:
+**Current status (2026-12-07):** 27 of 31 rules are verified, and so is
+the processing time in `processing_times.json`. Four are left:
+
+- `initial_opt.requested_start_earliest_days_after_program_end` (1: a
+  post-completion OPT start must be after the program end date). Several
+  university international offices state this, but we haven't found a
+  government page that says it yet. (The other end of the range, no later
+  than 60 days after the program end, is verified against the USCIS Policy
+  Manual.)
+
+The other three can't be checked against a government page:
 
 - `initial_opt.unemployment_count_as_of_date_required`: not a government
   rule but our own data requirement. The tool needs the date an
